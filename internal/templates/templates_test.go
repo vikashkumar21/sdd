@@ -8,8 +8,117 @@ import (
 )
 
 func TestVersion(t *testing.T) {
-	if Version != "2.12.0" {
-		t.Errorf("Version = %q, want 2.12.0", Version)
+	if Version != "2.13.0" {
+		t.Errorf("Version = %q, want 2.13.0", Version)
+	}
+}
+
+func TestStack(t *testing.T) {
+	set, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range StackIDs() {
+		st, err := set.Stack(id)
+		if err != nil {
+			t.Fatalf("Stack(%q): %v", id, err)
+		}
+		if st.ID != id || st.VerifyClause == "" {
+			t.Errorf("unexpected stack %q: %+v", id, st)
+		}
+	}
+	if _, err := set.Stack("unknown"); err == nil {
+		t.Errorf("expected error for unknown stack")
+	}
+
+	// Malformed override stack.json fails safely
+	ov := t.TempDir()
+	ovStack := filepath.Join(ov, "stacks", "gradle")
+	if err := os.MkdirAll(ovStack, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ovStack, "stack.json"), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ovSet, err := New(ov)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ovSet.Stack("gradle"); err == nil {
+		t.Errorf("expected error for malformed override stack.json")
+	}
+
+	// Missing required fields / mismatched id in override stack.json fails safely
+	if err := os.WriteFile(filepath.Join(ovStack, "stack.json"), []byte(`{"id":"go","verify_clause":""}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ovSet.Stack("gradle"); err == nil {
+		t.Errorf("expected error for missing/mismatched fields in override stack.json")
+	}
+}
+
+func TestContractTemplateStackRender(t *testing.T) {
+	set, err := New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gradle, err := set.Stack("gradle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := set.Render("base/contract.md.tmpl", struct {
+		Project    string
+		AgentFiles []string
+		ExtraRules []string
+		Packs      []Pack
+		Stack      Stack
+	}{
+		Project:    "pos",
+		AgentFiles: []string{"CLAUDE.md"},
+		Stack:      gradle,
+	})
+	if err != nil {
+		t.Fatalf("render contract for gradle: %v", err)
+	}
+	if !strings.Contains(rendered, "run tests twice with --rerun-tasks and compare") {
+		t.Errorf("gradle contract missing --rerun-tasks clause:\n%s", rendered)
+	}
+	for _, bad := range []string{"-race", "-count=2", "os.Root", "standard library purity"} {
+		if strings.Contains(rendered, bad) {
+			t.Errorf("gradle contract must not contain %q", bad)
+		}
+	}
+
+	for _, tc := range []struct {
+		id   string
+		want string
+	}{
+		{"go", "-race"},
+		{"maven", "mvn test"},
+		{"npm", "npm test"},
+		{"other", "run the test suite twice and compare"},
+	} {
+		st, err := set.Stack(tc.id)
+		if err != nil {
+			t.Fatalf("Stack(%q): %v", tc.id, err)
+		}
+		out, err := set.Render("base/contract.md.tmpl", struct {
+			Project    string
+			AgentFiles []string
+			ExtraRules []string
+			Packs      []Pack
+			Stack      Stack
+		}{
+			Project:    "demo",
+			AgentFiles: []string{"CLAUDE.md"},
+			Stack:      st,
+		})
+		if err != nil {
+			t.Fatalf("render contract for %s: %v", tc.id, err)
+		}
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("%s contract missing %q", tc.id, tc.want)
+		}
 	}
 }
 

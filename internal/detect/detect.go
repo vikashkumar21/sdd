@@ -16,22 +16,23 @@ import (
 
 // Result is what Detect found.
 type Result struct {
-	Root          string
-	HasGit        bool
-	Languages     []string        // known language packs found: go, java, python, typescript
-	Other         []string        // other stacks found (rust, ruby, javascript, ...)
-	SourceFiles   int             // number of recognised source files seen
-	Capped        bool            // true when the scan stopped at its file limit
-	SuggestedMode string          // "greenfield" or "brownfield"
-	Existing      map[string]bool // sdd-relevant names that already exist in the root
-	Build         string          // suggested commands; empty when unknown
-	Test          string
-	Lint          string
-	Format        string
-	TopDirs       []string
-	CI            []string
-	Manifests     []string
-	MakeTargets   []string
+	Root           string
+	HasGit         bool
+	Languages      []string        // known language packs found: go, java, python, typescript
+	Other          []string        // other stacks found (rust, ruby, javascript, ...)
+	SourceFiles    int             // number of recognised source files seen
+	Capped         bool            // true when the scan stopped at its file limit
+	SuggestedMode  string          // "greenfield" or "brownfield"
+	SuggestedStack string          // "go", "gradle", "maven", "npm", or "other"
+	Existing       map[string]bool // sdd-relevant names that already exist in the root
+	Build          string          // suggested commands; empty when unknown
+	Test           string
+	Lint           string
+	Format         string
+	TopDirs        []string
+	CI             []string
+	Manifests      []string
+	MakeTargets    []string
 }
 
 const (
@@ -244,8 +245,37 @@ func Detect(root string) (Result, error) {
 	if res.SourceFiles > 0 {
 		res.SuggestedMode = "brownfield"
 	}
+	res.SuggestedStack = suggestStack(res.Root, res.Manifests)
 	suggest(&res, scripts)
 	return res, nil
+}
+
+func suggestStack(root string, manifests []string) string {
+	has := func(names ...string) bool {
+		for _, n := range names {
+			if _, err := os.Stat(filepath.Join(root, n)); err == nil {
+				return true
+			}
+			for _, m := range manifests {
+				if m == n || strings.HasSuffix(m, "/"+n) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch {
+	case has("go.mod"):
+		return "go"
+	case has("build.gradle", "build.gradle.kts", "gradlew"):
+		return "gradle"
+	case has("pom.xml", "mvnw"):
+		return "maven"
+	case has("package.json"):
+		return "npm"
+	default:
+		return "other"
+	}
 }
 
 type packageJSON struct {

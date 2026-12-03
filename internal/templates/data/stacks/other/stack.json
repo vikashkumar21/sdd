@@ -1,0 +1,7 @@
+{
+  "id": "other",
+  "title": "Other",
+  "verify_clause": "determinism verification (run the test suite twice and compare)",
+  "purity_clause": "",
+  "confinement_clause": ""
+}

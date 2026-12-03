@@ -140,6 +140,12 @@ func BuildPlan(root string, opts Options) (*Plan, error) {
 	for _, id := range ans.Agents {
 		data.AgentFiles = append(data.AgentFiles, scaffold.AgentFile(id))
 	}
+	stackID := scaffold.ResolveStack(ans)
+	stack, err := set.Stack(stackID)
+	if err != nil {
+		return nil, fmt.Errorf("upgrade: load stack %s: %w", stackID, err)
+	}
+	data.Stack = stack
 
 	// Index existing manifest entries by relative path
 	manifestFiles := map[string]scaffold.FileEntry{}

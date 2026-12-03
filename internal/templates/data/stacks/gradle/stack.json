@@ -1,0 +1,7 @@
+{
+  "id": "gradle",
+  "title": "Gradle",
+  "verify_clause": "determinism verification (run tests twice with --rerun-tasks and compare)",
+  "purity_clause": "",
+  "confinement_clause": ""
+}

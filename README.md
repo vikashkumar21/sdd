@@ -2,7 +2,7 @@
 
 **A spec-driven development kit generator.** Run `sdd init` in any project, new or existing, and it creates the files that let any AI coding agent take over development under strict, human-approved gates:
 
-- agent contracts: `CLAUDE.md`, `GEMINI.md`, `AGENTS.md` (identical rules)
+- stack-aware agent contracts: `CLAUDE.md`, `GEMINI.md`, `AGENTS.md` (identical rules, tailored to `go`, `gradle`, `maven`, `npm`, or `other`)
 - living documents: `MISSION.md`, `TECH_STACK.md`, `ROADMAP.md`, `SKILLS.md`
 - per-task templates for all work typologies in `tasks/features/_templates/`, `tasks/bugfixes/_templates/`, `tasks/hotfixes/_templates/`, `tasks/spikes/_templates/` with language-pack-aware review rubrics (Go, Java, Python, TypeScript, generic)
 - a root `.ragignore` excluding ephemeral and build artifacts from RAG/vector indexing
@@ -62,6 +62,7 @@ Or run `./dist/sdd_darwin_arm64 install` (on macOS clear quarantine if needed: `
 cd your-project
 sdd init                 # interactive: detects what it can, asks the rest, shows a plan, asks before writing
 sdd init --yes --name acme --lang go,java      # non-interactive
+sdd init --yes --stack gradle --lang java      # explicit stack profile (go, gradle, maven, npm, other)
 sdd init --dry-run --yes                       # show the plan, write nothing
 
 sdd check                # mechanical consistency check of the kit (exit 1 on errors)

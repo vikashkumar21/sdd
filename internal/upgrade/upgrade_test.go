@@ -1198,3 +1198,56 @@ func TestUpgrade_RolesModelRouting(t *testing.T) {
 		t.Errorf("expected custom-worker model_tier to remain empty, got %q", customWorker.ModelTier)
 	}
 }
+
+func TestUpgradeStackFallback(t *testing.T) {
+	root := t.TempDir()
+	set, err := templates.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	det, _ := detect.Detect(root)
+	a := scaffold.Answers{
+		Project:   "pos",
+		Mode:      scaffold.ModeBrownfield,
+		Languages: []string{"java"},
+		Build:     "./gradlew build",
+		Test:      "./gradlew test",
+		Agents:    []string{"claude"},
+	}
+	p, err := scaffold.BuildPlan(root, a, det, set, fixedNow, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scaffold.Apply(p, fixedNow, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate an older manifest version so upgrade regenerates CLAUDE.md.
+	manifestPath := filepath.Join(root, ".sdd", "manifest.json")
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldManifest := strings.Replace(string(raw), templates.Version, "2.12.0", 1)
+	if err := os.WriteFile(manifestPath, []byte(oldManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	upPlan, err := BuildPlan(root, Options{Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(upPlan, fixedNow); err != nil {
+		t.Fatal(err)
+	}
+	claude, err := os.ReadFile(filepath.Join(root, "CLAUDE.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(claude), "run tests twice with --rerun-tasks and compare") {
+		t.Errorf("upgraded CLAUDE.md missing gradle determinism clause")
+	}
+	if strings.Contains(string(claude), "os.Root") {
+		t.Errorf("upgraded CLAUDE.md unexpectedly contains os.Root")
+	}
+}

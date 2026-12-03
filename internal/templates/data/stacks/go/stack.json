@@ -1,0 +1,7 @@
+{
+  "id": "go",
+  "title": "Go",
+  "verify_clause": "race detection (`-race`), and determinism verification (`-count=2`)",
+  "purity_clause": ", standard library purity",
+  "confinement_clause": " (`os.Root`)"
+}

@@ -560,3 +560,69 @@ func TestScaffoldTECH_STACK(t *testing.T) {
 		t.Errorf("TECH_STACK.md missing canonical cross-project dependency table header")
 	}
 }
+
+func TestStackContract(t *testing.T) {
+	t.Run("gradle contract excludes go rules", func(t *testing.T) {
+		root := t.TempDir()
+		a := Answers{
+			Project: "pos", Mode: ModeBrownfield, Maintainer: "Team",
+			Stack: "gradle", Languages: []string{"java"},
+			Build: "./gradlew build", Test: "./gradlew test",
+		}
+		p := plan(t, root, a, false)
+		apply(t, p)
+
+		claude := read(t, root, "CLAUDE.md")
+		for _, forbidden := range []string{"-race", "-count=2", "os.Root", "standard library purity"} {
+			if strings.Contains(claude, forbidden) {
+				t.Errorf("gradle CLAUDE.md unexpectedly contains %q", forbidden)
+			}
+		}
+		if !strings.Contains(claude, "run tests twice with --rerun-tasks and compare") {
+			t.Errorf("gradle CLAUDE.md missing gradle determinism clause")
+		}
+	})
+
+	t.Run("go contract preserves go rules", func(t *testing.T) {
+		root := t.TempDir()
+		a := Answers{
+			Project: "godemo", Mode: ModeGreenfield, Maintainer: "Team",
+			Stack: "go", Languages: []string{"go"},
+		}
+		p := plan(t, root, a, false)
+		apply(t, p)
+
+		claude := read(t, root, "CLAUDE.md")
+		for _, want := range []string{"-race", "-count=2", "os.Root", "standard library purity"} {
+			if !strings.Contains(claude, want) {
+				t.Errorf("go CLAUDE.md missing expected clause %q", want)
+			}
+		}
+	})
+
+	t.Run("invalid stack rejected", func(t *testing.T) {
+		a := answers()
+		a.Stack = "bazel"
+		if err := a.Normalize(); err == nil {
+			t.Fatal("expected error for invalid stack")
+		}
+	})
+
+	t.Run("resolve stack fallback", func(t *testing.T) {
+		if got := ResolveStack(Answers{Languages: []string{"java"}, Test: "./gradlew test"}); got != "gradle" {
+			t.Fatalf("ResolveStack gradle = %q, want gradle", got)
+		}
+		if got := ResolveStack(Answers{Languages: []string{"java"}, Test: "mvn test"}); got != "maven" {
+			t.Fatalf("ResolveStack maven = %q, want maven", got)
+		}
+		if got := ResolveStack(Answers{Languages: []string{"typescript"}, Test: "npm test"}); got != "npm" {
+			t.Fatalf("ResolveStack npm = %q, want npm", got)
+		}
+		if got := ResolveStack(Answers{Languages: []string{"go"}}); got != "go" {
+			t.Fatalf("ResolveStack go = %q, want go", got)
+		}
+		if got := ResolveStack(Answers{Languages: []string{"python"}}); got != "other" {
+			t.Fatalf("ResolveStack other = %q, want other", got)
+		}
+	})
+}

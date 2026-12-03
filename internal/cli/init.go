@@ -18,7 +18,7 @@ import (
 type initOpts struct {
 	dir                                          string
 	yes, dryRun, force, permissions              bool
-	name, purpose, mode, lang, maintainer        string
+	name, purpose, mode, stack, lang, maintainer string
 	build, test, lint, format, agents, templates string
 	rules                                        stringList
 	contextFiles                                 stringList
@@ -36,6 +36,7 @@ func runInit(args []string, env IO) int {
 	fs.StringVar(&o.name, "name", "", "project name (default: directory name)")
 	fs.StringVar(&o.purpose, "purpose", "", "one-line purpose")
 	fs.StringVar(&o.mode, "mode", "", "greenfield or brownfield (default: detected)")
+	fs.StringVar(&o.stack, "stack", "", "contract stack profile: "+strings.Join(templates.StackIDs(), ", ")+" (default: detected)")
 	fs.StringVar(&o.lang, "lang", "", "comma-separated languages: "+strings.Join(templates.LanguageIDs(), ", "))
 	fs.StringVar(&o.maintainer, "maintainer", "", "the human who approves and commits")
 	fs.StringVar(&o.build, "build", "", "build command")
@@ -201,6 +202,7 @@ func printDetected(env IO, det detect.Result) {
 	fprintf(env.Out, "  source files   %d%s\n", det.SourceFiles, map[bool]string{true: " (scan capped)", false: ""}[det.Capped])
 	fprintf(env.Out, "  git repository %s\n", map[bool]string{true: "yes", false: "no"}[det.HasGit])
 	fprintf(env.Out, "  suggested mode %s\n", det.SuggestedMode)
+	fprintf(env.Out, "  suggested stack %s\n", det.SuggestedStack)
 	if det.Build+det.Test+det.Lint+det.Format != "" {
 		fprintf(env.Out, "  commands       build=%q test=%q lint=%q format=%q\n", det.Build, det.Test, det.Lint, det.Format)
 	}
@@ -264,6 +266,23 @@ func collectAnswers(env IO, pr *prompter, o initOpts, given map[string]bool, det
 		return a, err
 	}
 	a.Languages = splitList(langs)
+
+	stackDef := det.SuggestedStack
+	if stackDef == "" {
+		stackDef = "other"
+	}
+	stack, err := choose("stack", o.stack, "Stack profile ("+strings.Join(templates.StackIDs(), ", ")+")", stackDef, func(v string) error {
+		_, err := scaffold.ParseStack(v)
+		return err
+	})
+	if err != nil {
+		return a, err
+	}
+	parsedStack, err := scaffold.ParseStack(stack)
+	if err != nil {
+		return a, err
+	}
+	a.Stack = parsedStack
 
 	maintainerDef := env.getenv("USER")
 	if maintainerDef == "" {

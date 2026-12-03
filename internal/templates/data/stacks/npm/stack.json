@@ -1,0 +1,7 @@
+{
+  "id": "npm",
+  "title": "npm",
+  "verify_clause": "determinism verification (run npm test twice and compare)",
+  "purity_clause": "",
+  "confinement_clause": ""
+}

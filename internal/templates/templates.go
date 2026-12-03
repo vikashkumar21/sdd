@@ -7,6 +7,7 @@ package templates
 
 import (
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,7 +18,7 @@ import (
 
 // Version identifies the embedded template set. Bump it whenever any template
 // changes so that generated projects record which templates they came from.
-const Version = "2.12.0"
+const Version = "2.13.0"
 
 //go:embed all:data
 var embedded embed.FS
@@ -40,6 +41,47 @@ type Pack struct {
 
 var packTitles = map[string]string{
 	"go": "Go", "java": "Java", "python": "Python", "typescript": "TypeScript", "generic": "Other / unspecified",
+}
+
+// Stack holds stack-specific verification and audit clauses rendered into
+// agent contracts.
+type Stack struct {
+	ID                string `json:"id"`
+	Title             string `json:"title"`
+	VerifyClause      string `json:"verify_clause"`
+	PurityClause      string `json:"purity_clause"`
+	ConfinementClause string `json:"confinement_clause"`
+}
+
+// StackIDs lists the supported build/runtime stack IDs in canonical order.
+func StackIDs() []string {
+	return []string{"go", "gradle", "maven", "npm", "other"}
+}
+
+// Stack loads the stack profile with the given ID.
+func (s *Set) Stack(id string) (Stack, error) {
+	valid := false
+	for _, allowed := range StackIDs() {
+		if id == allowed {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return Stack{}, fmt.Errorf("templates: unknown stack %q", id)
+	}
+	raw, err := s.Raw("stacks/" + id + "/stack.json")
+	if err != nil {
+		return Stack{}, err
+	}
+	var st Stack
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return Stack{}, fmt.Errorf("templates: parse stack %q: %w", id, err)
+	}
+	if st.ID != id || st.VerifyClause == "" {
+		return Stack{}, fmt.Errorf("templates: invalid stack %q: missing or mismatched required fields", id)
+	}
+	return st, nil
 }
 
 // LanguageIDs lists the selectable languages in canonical order. "other"

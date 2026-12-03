@@ -23,8 +23,43 @@ func TestDetectEmptyIsGreenfield(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.SuggestedMode != "greenfield" || len(res.Languages) != 0 || res.SourceFiles != 0 {
+	if res.SuggestedMode != "greenfield" || res.SuggestedStack != "other" || len(res.Languages) != 0 || res.SourceFiles != 0 {
 		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func TestDetectSuggestedStack(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"empty is other", map[string]string{}, "other"},
+		{"go.mod", map[string]string{"go.mod": "module x\n"}, "go"},
+		{"build.gradle", map[string]string{"build.gradle": ""}, "gradle"},
+		{"build.gradle.kts", map[string]string{"build.gradle.kts": ""}, "gradle"},
+		{"gradlew only", map[string]string{"gradlew": ""}, "gradle"},
+		{"pom.xml", map[string]string{"pom.xml": "<project/>"}, "maven"},
+		{"mvnw only", map[string]string{"mvnw": ""}, "maven"},
+		{"package.json", map[string]string{"package.json": "{}"}, "npm"},
+		{"go takes precedence over gradle", map[string]string{"go.mod": "module x\n", "build.gradle": ""}, "go"},
+		{"gradle takes precedence over maven", map[string]string{"build.gradle": "", "pom.xml": "<project/>"}, "gradle"},
+		{"maven takes precedence over npm", map[string]string{"pom.xml": "<project/>", "package.json": "{}"}, "maven"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for rel, content := range tc.files {
+				write(t, root, rel, content)
+			}
+			res, err := Detect(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.SuggestedStack != tc.want {
+				t.Fatalf("SuggestedStack = %q, want %q", res.SuggestedStack, tc.want)
+			}
+		})
 	}
 }
 
