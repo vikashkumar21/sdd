@@ -8,8 +8,8 @@ import (
 )
 
 func TestVersion(t *testing.T) {
-	if Version != "2.13.0" {
-		t.Errorf("Version = %q, want 2.13.0", Version)
+	if Version != "2.14.0" {
+		t.Errorf("Version = %q, want 2.14.0", Version)
 	}
 }
 

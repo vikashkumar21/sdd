@@ -14,6 +14,12 @@ Status: Not run | Complete
 - Result: PASS / FAIL
 
 ## 2. Blast-Radius Verification
+List executable commands for `sdd task audit` in the `sdd-audit` block below:
+
+```sdd-audit
+# Add one executable verification command per line
+```
+
 - Full test suite: `make verify` -> PASS / FAIL
 
 ## 3. Emergency Release & Cherry-Pick Plan

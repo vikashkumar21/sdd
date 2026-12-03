@@ -1,0 +1,1 @@
+{"delta":{"cache":9826483,"input":612401,"output":48200},"from_step":24328,"recorded_at":"2026-12-03T10:50:58Z","role":"coordinator","source":"file:8a70100cf53182db","steps":50,"task_id":"T-067","to_step":24501,"totals":{"input_tokens":612401,"cache_read_tokens":9826483,"output_tokens":48200,"total_tokens":10487084},"type":"token_ingested"}
