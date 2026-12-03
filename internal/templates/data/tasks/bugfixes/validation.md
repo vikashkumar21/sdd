@@ -14,6 +14,11 @@ Status: Not run | In progress | Complete
 | Step 0 Failing Test | `<command>` | FAILED (verified in reproduction.md) | PASSED | PASS / FAIL |
 
 ## 2. Regression Suite & Blast Radius Checks
+List executable commands for `sdd task audit` in the `sdd-audit` block below:
+
+```sdd-audit
+# Add one executable verification command per line
+```
 
 | Target / Package | Command | Expected | Actual | Result |
 |---|---|---|---|---|

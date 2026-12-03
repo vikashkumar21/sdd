@@ -45,13 +45,10 @@ Test goal for ` + taskID + `
 ## 1. Traceability matrix
 | Req | Method | Command / test | Expected | Actual | Result |
 |---|---|---|---|---|---|
-| R-001 | test | ` + "`git status`" + ` | clean | clean | Pass |
-| R-002 | test | ` + "`git status && git diff`" + ` | clean | clean | Pass |
+| R-001 | test | read build.gradle, inspect source | clean | clean | Pass |
 
 ## 2. Commands run
-| Command | Result |
-|---|---|
-| ` + "`git status`" + ` | clean |
+` + "```sdd-audit\ngit status\ngit status && git diff\n```" + `
 `
 	revContent := `# Code Review — ` + taskID + `
 Status: Pending
@@ -267,16 +264,10 @@ func TestExtractValidationCommands(t *testing.T) {
 ## 1. Traceability matrix
 | Req | Method | Command / test | Expected | Actual | Result |
 |---|---|---|---|---|---|
-| R-001 | test | ` + "`go test -v ./internal/audit`" + ` | PASS | PASS | Pass |
-| R-002 | test | ` + "`make test && make vet`" + ` | clean | clean | Pass |
-| R-003 | test | ` + "`./bin/sdd check --strict`" + ` | 0 errors | 0 errors | Pass |
+| R-001 | test | read build.gradle, check prose cell | PASS | PASS | Pass |
+| R-002 | test | ` + "`rm -rf /tmp/prose`" + ` | PASS | PASS | Pass |
 
-## 2. Commands run
-| Command | Result |
-|---|---|
-| ` + "`go test -v ./internal/audit`" + ` | PASS |
-| ` + "`sdd status`" + ` | ok |
-`
+` + "```bash\necho should-not-run\n```\n\n```sdd-audit\n# comment line\ngo test -v ./internal/audit\nmake test && make vet\n./bin/sdd check --strict\n```\n\n```sdd-audit\nsdd status\n```\n\n```sdd-audit\nunclosed-command\n"
 
 	cmds := ExtractValidationCommands(valContent)
 	expected := []string{
@@ -296,6 +287,63 @@ func TestExtractValidationCommands(t *testing.T) {
 			t.Errorf("at index %d: expected %q, got %q", i, exp, cmds[i])
 		}
 	}
+}
+
+func TestLoadAuditConfig(t *testing.T) {
+	t.Run("missing config is empty", func(t *testing.T) {
+		cfg, err := LoadAuditConfig(t.TempDir())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.Allow) != 0 {
+			t.Fatalf("expected empty allow list, got %v", cfg.Allow)
+		}
+	})
+
+	t.Run("valid config", func(t *testing.T) {
+		root := t.TempDir()
+		_ = os.MkdirAll(filepath.Join(root, ".sdd"), 0o755)
+		_ = os.WriteFile(filepath.Join(root, ".sdd", "audit.json"), []byte(`{"allow":["./gradlew test"]}`), 0o644)
+		cfg, err := LoadAuditConfig(root)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.Allow) != 1 || cfg.Allow[0] != "./gradlew test" {
+			t.Fatalf("got %v, want [./gradlew test]", cfg.Allow)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"malformed json", `{bad`},
+		{"empty entry", `{"allow":["  "]}`},
+		{"newline entry", `{"allow":["./gradlew\nrm"]}`},
+		{"shell metachar", `{"allow":["./gradlew; rm -rf /"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			_ = os.MkdirAll(filepath.Join(root, ".sdd"), 0o755)
+			_ = os.WriteFile(filepath.Join(root, ".sdd", "audit.json"), []byte(tc.body), 0o644)
+			if _, err := LoadAuditConfig(root); err == nil {
+				t.Fatalf("expected error for %s", tc.name)
+			}
+		})
+	}
+
+	t.Run("symlink escape rejected", func(t *testing.T) {
+		root := t.TempDir()
+		outside := filepath.Join(t.TempDir(), "secret.json")
+		_ = os.WriteFile(outside, []byte(`{"allow":["./gradlew"]}`), 0o644)
+		_ = os.MkdirAll(filepath.Join(root, ".sdd"), 0o755)
+		if err := os.Symlink(outside, filepath.Join(root, ".sdd", "audit.json")); err != nil {
+			t.Skipf("symlink not supported: %v", err)
+		}
+		if _, err := LoadAuditConfig(root); err == nil {
+			t.Fatal("expected error for symlink escape")
+		}
+	})
 }
 
 func TestIsCommandSafe(t *testing.T) {
@@ -347,6 +395,38 @@ func TestIsCommandSafe(t *testing.T) {
 			t.Errorf("expected rejection reason for %q", cmd)
 		}
 	}
+
+	if ok, reason := IsCommandSafeWithPrefixes("./gradlew test", []string{"./gradlew"}); !ok {
+		t.Errorf("expected ./gradlew test to pass with extra prefix, got: %s", reason)
+	}
+	if ok, _ := IsCommandSafeWithPrefixes("./gradlew test; rm -rf /", []string{"./gradlew"}); ok {
+		t.Errorf("expected shell metacharacter to remain rejected even with allowed prefix")
+	}
+}
+
+func TestStackDefaultPrefixes(t *testing.T) {
+	tests := []struct {
+		stack string
+		want  []string
+	}{
+		{"gradle", []string{"./gradlew", "gradle"}},
+		{" Gradle ", []string{"./gradlew", "gradle"}},
+		{"maven", []string{"./mvnw", "mvn"}},
+		{"npm", []string{"npm test", "npm run"}},
+		{"go", nil},
+		{"other", nil},
+	}
+	for _, tc := range tests {
+		got := StackDefaultPrefixes(tc.stack)
+		if len(got) != len(tc.want) {
+			t.Fatalf("StackDefaultPrefixes(%q) = %v, want %v", tc.stack, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Errorf("StackDefaultPrefixes(%q)[%d] = %q, want %q", tc.stack, i, got[i], tc.want[i])
+			}
+		}
+	}
 }
 
 func TestRunAudit(t *testing.T) {
@@ -365,18 +445,13 @@ func TestRunAudit(t *testing.T) {
 	if !report.Passed {
 		t.Errorf("expected audit to pass, failed with commands: %+v", report.Commands)
 	}
-	if len(report.Commands) == 0 {
-		t.Errorf("expected at least one command executed, got 0")
+	if len(report.Commands) == 0 || report.Commands[0].Status != StatusPassed {
+		t.Errorf("expected passed status, got: %+v", report.Commands)
 	}
 
-	// 2. Audit with unsafe command injected
+	// 2. Audit with unsafe command injected -> not-executable + subsequent skipped
 	taskDir := filepath.Join(root, "tasks", "features", "T-099-sample-task")
-	unsafeVal := `# Validation
-## 1. Traceability matrix
-| Req | Method | Command / test | Expected | Actual | Result |
-|---|---|---|---|---|---|
-| R-001 | test | ` + "`rm -rf /tmp/test`" + ` | PASS | PASS | Pass |
-`
+	unsafeVal := "# Validation\n```sdd-audit\nrm -rf /tmp/test\ngit status\n```\n"
 	if err := os.WriteFile(filepath.Join(taskDir, "validation.md"), []byte(unsafeVal), 0o644); err != nil {
 		t.Fatalf("writing unsafe validation.md: %v", err)
 	}
@@ -388,11 +463,73 @@ func TestRunAudit(t *testing.T) {
 	if unsafeReport.Passed {
 		t.Errorf("expected audit to fail on unsafe command, but it passed")
 	}
-	if len(unsafeReport.Commands) != 1 || unsafeReport.Commands[0].ExitCode != 126 {
-		t.Errorf("expected command audit with exit code 126, got %+v", unsafeReport.Commands)
+	if len(unsafeReport.Commands) != 2 ||
+		unsafeReport.Commands[0].Status != StatusNotExecutable ||
+		unsafeReport.Commands[0].ExitCode != 126 ||
+		unsafeReport.Commands[0].Reason == "" ||
+		unsafeReport.Commands[1].Status != StatusSkipped {
+		t.Errorf("expected not-executable + skipped, got %+v", unsafeReport.Commands)
 	}
 
-	// 3. Audit on non-existent task
+	// 3. Missing sdd-audit block returns error (prose cells never run)
+	proseOnly := "# Validation\n| Command | Result |\n|---|---|\n| `git status` | Pass |\n"
+	_ = os.WriteFile(filepath.Join(taskDir, "validation.md"), []byte(proseOnly), 0o644)
+	if _, err := RunAudit(context.Background(), root, "T-099", opts); err == nil {
+		t.Errorf("expected error when validation.md has no sdd-audit block")
+	}
+
+	// 4. Configurable .sdd/audit.json allows ./gradlew test and honours timeout
+	gradlew := filepath.Join(root, "gradlew")
+	_ = os.WriteFile(gradlew, []byte("#!/bin/sh\nif [ \"$1\" = \"slow\" ]; then sleep 2; fi\necho gradle-ok\n"), 0o755)
+	_ = os.MkdirAll(filepath.Join(root, ".sdd"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, ".sdd", "audit.json"), []byte(`{"allow":["./gradlew"]}`), 0o644)
+	_ = os.WriteFile(filepath.Join(taskDir, "validation.md"), []byte("```sdd-audit\n./gradlew test\n```\n"), 0o644)
+	gradleReport, err := RunAudit(context.Background(), root, "T-099", opts)
+	if err != nil {
+		t.Fatalf("RunAudit with .sdd/audit.json failed: %v", err)
+	}
+	if !gradleReport.Passed || len(gradleReport.Commands) != 1 || gradleReport.Commands[0].Status != StatusPassed || gradleReport.Commands[0].DurationMs < 0 {
+		t.Fatalf("expected gradle command to pass with duration_ms, got %+v", gradleReport.Commands)
+	}
+
+	// 4b. Stack defaults from .sdd/manifest.json without .sdd/audit.json
+	_ = os.Remove(filepath.Join(root, ".sdd", "audit.json"))
+	_ = os.WriteFile(filepath.Join(root, ".sdd", "manifest.json"), []byte(`{"schema":1,"answers":{"project":"pos","mode":"brownfield","stack":"gradle","languages":["java"],"agents":["claude"]}}`), 0o644)
+	manifestGradleReport, err := RunAudit(context.Background(), root, "T-099", opts)
+	if err != nil {
+		t.Fatalf("RunAudit with manifest stack defaults failed: %v", err)
+	}
+	if !manifestGradleReport.Passed || len(manifestGradleReport.Commands) != 1 || manifestGradleReport.Commands[0].Status != StatusPassed {
+		t.Fatalf("expected manifest stack default to allow ./gradlew test, got %+v", manifestGradleReport.Commands)
+	}
+
+	// 4c. Malformed .sdd/manifest.json and malformed .sdd/audit.json fail safe
+	_ = os.WriteFile(filepath.Join(root, ".sdd", "manifest.json"), []byte(`{bad`), 0o644)
+	if _, err := RunAudit(context.Background(), root, "T-099", opts); err == nil {
+		t.Fatalf("expected RunAudit to fail safe on malformed .sdd/manifest.json")
+	}
+	_ = os.Remove(filepath.Join(root, ".sdd", "manifest.json"))
+	_ = os.WriteFile(filepath.Join(root, ".sdd", "audit.json"), []byte(`{bad`), 0o644)
+	if _, err := RunAudit(context.Background(), root, "T-099", opts); err == nil {
+		t.Fatalf("expected RunAudit to fail safe on malformed .sdd/audit.json")
+	}
+	_ = os.Remove(filepath.Join(root, ".sdd", "audit.json"))
+
+	// Timeout honoured
+	_ = os.WriteFile(filepath.Join(root, ".sdd", "audit.json"), []byte(`{"allow":["./gradlew"]}`), 0o644)
+	_ = os.WriteFile(filepath.Join(taskDir, "validation.md"), []byte("```sdd-audit\n./gradlew slow\ngit status\n```\n"), 0o644)
+	shortOpts := AuditOpts{Timeout: 100 * time.Millisecond}
+	timeoutReport, err := RunAudit(context.Background(), root, "T-099", shortOpts)
+	if err != nil {
+		t.Fatalf("RunAudit timeout unexpected error: %v", err)
+	}
+	if timeoutReport.Passed || len(timeoutReport.Commands) != 2 ||
+		timeoutReport.Commands[0].Status != StatusFailed ||
+		timeoutReport.Commands[1].Status != StatusSkipped {
+		t.Fatalf("expected failed + skipped on timeout, got %+v", timeoutReport.Commands)
+	}
+
+	// 5. Audit on non-existent task
 	if _, err := RunAudit(context.Background(), root, "T-999", opts); err == nil {
 		t.Errorf("expected error on non-existent task")
 	}

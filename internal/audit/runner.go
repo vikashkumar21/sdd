@@ -3,16 +3,30 @@ package audit
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/vikashkumar21/sdd/internal/scaffold"
 )
 
-var codeSpanRe = regexp.MustCompile("`([^`]+)`")
+// Command execution status values reported in CommandAudit.Status.
+const (
+	StatusPassed        = "passed"
+	StatusFailed        = "failed"
+	StatusNotExecutable = "not-executable"
+	StatusSkipped       = "skipped"
+)
+
+// AuditConfig holds project-level audit configuration loaded from .sdd/audit.json.
+type AuditConfig struct {
+	Allow []string `json:"allow"`
+}
 
 // AuditOpts configures the outside verification audit runner.
 type AuditOpts struct {
@@ -22,12 +36,15 @@ type AuditOpts struct {
 
 // CommandAudit records the execution metrics of a single verification command.
 type CommandAudit struct {
-	Command  string        `json:"command"`
-	Passed   bool          `json:"passed"`
-	ExitCode int           `json:"exit_code"`
-	Duration time.Duration `json:"duration"`
-	Output   string        `json:"output,omitempty"`
-	Error    string        `json:"error,omitempty"`
+	Command    string        `json:"command"`
+	Status     string        `json:"status"`
+	Passed     bool          `json:"passed"`
+	ExitCode   int           `json:"exit_code"`
+	Duration   time.Duration `json:"duration"`
+	DurationMs int64         `json:"duration_ms"`
+	Reason     string        `json:"reason,omitempty"`
+	Output     string        `json:"output,omitempty"`
+	Error      string        `json:"error,omitempty"`
 }
 
 // AuditReport aggregates the overall outside verification audit outcome.
@@ -53,15 +70,77 @@ var permittedPrefixes = []string{
 	"git status",
 }
 
-// IsCommandSafe validates whether a command adheres to the verification safety whitelist.
+var forbiddenShellChars = []string{">", "<", "|", ";", "$", "(", ")", "&", "`"}
+
+// LoadAuditConfig reads optional .sdd/audit.json using confined root reads.
+func LoadAuditConfig(root string) (AuditConfig, error) {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return AuditConfig{}, fmt.Errorf("open root: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+
+	data, err := r.ReadFile(".sdd/audit.json")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return AuditConfig{}, nil
+		}
+		return AuditConfig{}, fmt.Errorf("read .sdd/audit.json: %w", err)
+	}
+
+	var cfg AuditConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return AuditConfig{}, fmt.Errorf("parse .sdd/audit.json: %w", err)
+	}
+
+	cleaned := make([]string, 0, len(cfg.Allow))
+	for _, entry := range cfg.Allow {
+		if strings.ContainsAny(entry, "\r\n") {
+			return AuditConfig{}, fmt.Errorf("invalid allow entry %q in .sdd/audit.json: contains newline", entry)
+		}
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			return AuditConfig{}, errors.New("invalid allow entry in .sdd/audit.json: empty entry")
+		}
+		for _, ch := range forbiddenShellChars {
+			if strings.Contains(trimmed, ch) {
+				return AuditConfig{}, fmt.Errorf("invalid allow entry %q in .sdd/audit.json: contains forbidden character %q", entry, ch)
+			}
+		}
+		cleaned = append(cleaned, trimmed)
+	}
+	cfg.Allow = cleaned
+	return cfg, nil
+}
+
+// StackDefaultPrefixes returns default allowed command prefixes for a project stack.
+func StackDefaultPrefixes(stackID string) []string {
+	switch strings.ToLower(strings.TrimSpace(stackID)) {
+	case "gradle":
+		return []string{"./gradlew", "gradle"}
+	case "maven":
+		return []string{"./mvnw", "mvn"}
+	case "npm":
+		return []string{"npm test", "npm run"}
+	default:
+		return nil
+	}
+}
+
+// IsCommandSafe validates whether a command adheres to the default verification safety whitelist.
 func IsCommandSafe(cmdStr string) (bool, string) {
+	return IsCommandSafeWithPrefixes(cmdStr, nil)
+}
+
+// IsCommandSafeWithPrefixes validates a command against shell safety rules and permitted + extra prefixes.
+func IsCommandSafeWithPrefixes(cmdStr string, extraPrefixes []string) (bool, string) {
 	trimmed := strings.TrimSpace(cmdStr)
 	if trimmed == "" {
 		return false, "empty command"
 	}
 
 	// Reject shell redirection, backgrounding, pipes, semicolons, and backticks (SEC-002)
-	for _, forbidden := range []string{">", "<", "|", ";", "$", "(", ")", "&", "`"} {
+	for _, forbidden := range forbiddenShellChars {
 		if strings.Contains(trimmed, forbidden) {
 			return false, fmt.Sprintf("contains unapproved shell character %q", forbidden)
 		}
@@ -98,115 +177,65 @@ func IsCommandSafe(cmdStr string) (bool, string) {
 			return true, ""
 		}
 	}
+	for _, prefix := range extraPrefixes {
+		p := strings.TrimSpace(prefix)
+		if p != "" && (trimmed == p || strings.HasPrefix(trimmed, p+" ")) {
+			return true, ""
+		}
+	}
 
 	return false, fmt.Sprintf("command %q not permitted by verification safety whitelist", trimmed)
 }
 
-func splitTableCells(line string) []string {
-	var cells []string
-	var current strings.Builder
-	escaped := false
-	inCode := false
-
-	for i := 0; i < len(line); i++ {
-		ch := line[i]
-		if ch == '\\' && !escaped {
-			escaped = true
-			continue
-		}
-		if ch == '`' && !escaped {
-			inCode = !inCode
-		}
-		if ch == '|' && !escaped && !inCode {
-			cells = append(cells, current.String())
-			current.Reset()
-		} else {
-			if escaped && ch != '|' {
-				current.WriteByte('\\')
-			}
-			current.WriteByte(ch)
-		}
-		escaped = false
-	}
-	cells = append(cells, current.String())
-	return cells
-}
-
-// ExtractValidationCommands extracts executable verification commands from validation.md.
+// ExtractValidationCommands extracts executable verification commands exclusively
+// from properly closed ```sdd-audit fenced blocks in validation.md.
 func ExtractValidationCommands(validationContent string) []string {
 	var commands []string
 	seen := make(map[string]bool)
 
-	lines := strings.Split(validationContent, "\n")
-	currentSection := 0
+	normalized := strings.ReplaceAll(validationContent, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+
+	inAuditFence := false
+	inOtherFence := false
+	var blockLines []string
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "## 1.") {
-			currentSection = 1
-			continue
-		} else if strings.HasPrefix(trimmed, "## 2.") {
-			currentSection = 2
-			continue
-		} else if strings.HasPrefix(trimmed, "## ") {
-			currentSection = 0
-			continue
-		}
-
-		if currentSection == 0 || !strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, "---") {
-			continue
-		}
-
-		parts := splitTableCells(trimmed)
-		var targetCell string
-
-		if currentSection == 1 && len(parts) >= 5 {
-			// Section 1: | Req | Method | Command / test | Expected | Actual | Result |
-			headerCandidate := strings.ToLower(strings.TrimSpace(parts[3]))
-			if strings.Contains(headerCandidate, "command") {
-				continue // header row
+		switch {
+		case !inAuditFence && !inOtherFence:
+			if trimmed == "```sdd-audit" {
+				inAuditFence = true
+				blockLines = nil
+			} else if strings.HasPrefix(trimmed, "```") {
+				inOtherFence = true
 			}
-			targetCell = parts[3]
-		} else if currentSection == 2 && len(parts) >= 3 {
-			// Section 2: | Command | Result |
-			headerCandidate := strings.ToLower(strings.TrimSpace(parts[1]))
-			if strings.Contains(headerCandidate, "command") {
-				continue // header row
+		case inOtherFence:
+			if trimmed == "```" {
+				inOtherFence = false
 			}
-			targetCell = parts[1]
-		}
-
-		if targetCell == "" {
-			continue
-		}
-
-		matches := codeSpanRe.FindAllStringSubmatch(targetCell, -1)
-		var rawCmds []string
-		if len(matches) > 0 {
-			for _, m := range matches {
-				if len(m) >= 2 {
-					rawCmds = append(rawCmds, m[1])
+		case inAuditFence:
+			if trimmed == "```" {
+				for _, rawLine := range blockLines {
+					lineTrimmed := strings.TrimSpace(rawLine)
+					if lineTrimmed == "" || strings.HasPrefix(lineTrimmed, "#") {
+						continue
+					}
+					for _, sub := range strings.Split(lineTrimmed, "&&") {
+						norm := strings.TrimSpace(sub)
+						if norm == "" {
+							continue
+						}
+						if !seen[norm] {
+							seen[norm] = true
+							commands = append(commands, norm)
+						}
+					}
 				}
-			}
-		} else {
-			cleanCell := strings.TrimSpace(targetCell)
-			if cleanCell != "" && !strings.EqualFold(cleanCell, "none") && !strings.EqualFold(cleanCell, "n/a") {
-				rawCmds = append(rawCmds, cleanCell)
-			}
-		}
-
-		for _, rawCmd := range rawCmds {
-			// Split compound commands chained with &&
-			subCmds := strings.Split(rawCmd, "&&")
-			for _, sub := range subCmds {
-				norm := strings.TrimSpace(sub)
-				if norm == "" {
-					continue
-				}
-				if !seen[norm] {
-					seen[norm] = true
-					commands = append(commands, norm)
-				}
+				inAuditFence = false
+				blockLines = nil
+			} else {
+				blockLines = append(blockLines, line)
 			}
 		}
 	}
@@ -241,9 +270,24 @@ func RunAudit(ctx context.Context, root, taskID string, opts AuditOpts) (*AuditR
 		return nil, fmt.Errorf("validation.md not found or empty in %s", taskRelDir)
 	}
 
+	cfg, err := LoadAuditConfig(root)
+	if err != nil {
+		return nil, err
+	}
+
+	var extraPrefixes []string
+	manifest, hasManifest, mErr := scaffold.ReadManifest(root)
+	if mErr != nil {
+		return nil, fmt.Errorf("read manifest: %w", mErr)
+	}
+	if hasManifest {
+		extraPrefixes = append(extraPrefixes, StackDefaultPrefixes(scaffold.ResolveStack(manifest.Answers))...)
+	}
+	extraPrefixes = append(extraPrefixes, cfg.Allow...)
+
 	commands := ExtractValidationCommands(valContent)
 	if len(commands) == 0 {
-		return nil, fmt.Errorf("no executable verification commands found in %s/validation.md", taskRelDir)
+		return nil, fmt.Errorf("no ```sdd-audit``` command block found in %s/validation.md", taskRelDir)
 	}
 
 	report := &AuditReport{
@@ -254,18 +298,26 @@ func RunAudit(ctx context.Context, root, taskID string, opts AuditOpts) (*AuditR
 
 	startTotal := time.Now()
 
-	for _, cmdStr := range commands {
+	for i, cmdStr := range commands {
 		cmdAudit := CommandAudit{
 			Command: cmdStr,
 		}
 
-		safe, reason := IsCommandSafe(cmdStr)
+		safe, reason := IsCommandSafeWithPrefixes(cmdStr, extraPrefixes)
 		if !safe {
+			cmdAudit.Status = StatusNotExecutable
 			cmdAudit.Passed = false
 			cmdAudit.ExitCode = 126
+			cmdAudit.Reason = reason
 			cmdAudit.Error = fmt.Sprintf("safety violation: %s", reason)
 			report.Commands = append(report.Commands, cmdAudit)
 			report.Passed = false
+			for _, rem := range commands[i+1:] {
+				report.Commands = append(report.Commands, CommandAudit{
+					Command: rem,
+					Status:  StatusSkipped,
+				})
+			}
 			break
 		}
 
@@ -285,10 +337,12 @@ func RunAudit(ctx context.Context, root, taskID string, opts AuditOpts) (*AuditR
 		cmdStart := time.Now()
 		runErr := cmd.Run()
 		cmdAudit.Duration = time.Since(cmdStart)
+		cmdAudit.DurationMs = cmdAudit.Duration.Milliseconds()
 		cancel()
 
 		cmdAudit.Output = outBuf.String()
 		if runErr != nil {
+			cmdAudit.Status = StatusFailed
 			cmdAudit.Passed = false
 			var exitErr *exec.ExitError
 			if errors.As(runErr, &exitErr) {
@@ -299,6 +353,7 @@ func RunAudit(ctx context.Context, root, taskID string, opts AuditOpts) (*AuditR
 			cmdAudit.Error = runErr.Error()
 			report.Passed = false
 		} else {
+			cmdAudit.Status = StatusPassed
 			cmdAudit.Passed = true
 			cmdAudit.ExitCode = 0
 		}
@@ -311,7 +366,12 @@ func RunAudit(ctx context.Context, root, taskID string, opts AuditOpts) (*AuditR
 		report.Commands = append(report.Commands, cmdAudit)
 
 		if !cmdAudit.Passed {
-			// Short-circuit on failure
+			for _, rem := range commands[i+1:] {
+				report.Commands = append(report.Commands, CommandAudit{
+					Command: rem,
+					Status:  StatusSkipped,
+				})
+			}
 			break
 		}
 	}

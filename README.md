@@ -101,7 +101,7 @@ sdd hook install                              # provision branch-aware Git pre-c
 sdd hook install --force                      # overwrite existing SDD hooks (preserves foreign hooks in *.sdd-orig)
 sdd hook status                               # inspect hook installation state, target paths, and chaining (--json supported)
 sdd hook uninstall --yes                      # safely remove SDD hooks and restore foreign chained hooks
-sdd task audit T-003                          # mechanically execute verification commands outside agent narrative (--json, --verbose)
+sdd task audit T-003                          # run ```sdd-audit``` fenced commands from validation.md against .sdd/audit.json (--json, --verbose, --timeout)
 sdd review audit T-003                        # backwards-compatible alias for sdd task audit
 sdd feature new T-003 upgrade-command --from-jira issue.json # seed requirements from Jira and stage into context
 sdd feature new T-003 upgrade-command --from-doc spec.pdf    # stage reference PDF/document and link in requirements
@@ -240,8 +240,8 @@ SDD eliminates author agent self-approval bias and conversational anchoring thro
   - Eliminates "Repair-Loop Justification Bleed" by stripping developer narrative, apologies, or negotiation transcripts from remediation prompts and bundles.
   - Multi-loop review bundle staging (`sdd prompt review <T-xxx> --loop <2|3>`) generates `.sdd/review/<T-xxx>/code/findings_to_verify.md`, presenting candidate diffs alongside pure, objective defect checklists.
 - **Outside Validation Audit Runner:**
-  - `sdd task audit <T-xxx>` (and alias `sdd review audit <T-xxx>`) mechanically parses verification commands from `validation.md`, executes them outside the author agent's narrative, and measures true exit codes, durations, and output streams.
-  - **Strict Security Whitelisting:** Permits only recognized build, test, lint, and verification binaries (`go test`, `go vet`, `make`, `sdd check`, `sdd status`, `git grep`, `git diff`, `git status`) while strictly rejecting shell redirection, pipes, semicolons, backgrounding, and dangerous flags (`-exec`, `--output`, `make -f`, `make -C`).
+  - `sdd task audit <T-xxx>` (and alias `sdd review audit <T-xxx>`) reads executable commands exclusively from closed ```` ```sdd-audit ```` fenced blocks in `validation.md` (never prose table cells), executes them outside the author agent's narrative, and reports `passed`, `failed`, `not-executable`, and `skipped` statuses with true exit codes, durations (`duration_ms`), and refusal reasons.
+  - **Configurable Security Whitelisting (`.sdd/audit.json` & Stack Defaults):** Merges built-in safe commands (`go test`, `go vet`, `make`, `sdd check`, `sdd status`, `git grep`, `git diff`, `git status`) with stack defaults from `.sdd/manifest.json` (`./gradlew`, `./mvnw`, `npm test`/`npm run`) and project-specific `allow` prefixes in `.sdd/audit.json` (read via `os.OpenRoot`), while unconditionally rejecting shell redirection, pipes, semicolons, backgrounding, and dangerous flags (`-exec`, `--output`, `make -f`, `make -C`).
   - Supports `--json` output for CI pipeline gate verification and Task Coordinator orchestration.
 
 ## What `sdd check` verifies

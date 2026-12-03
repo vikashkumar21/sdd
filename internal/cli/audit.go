@@ -84,12 +84,25 @@ func printAuditConsoleReport(env IO, report *audit.AuditReport, verbose bool) {
 
 	passedCount := 0
 	failedCount := 0
+	notExecCount := 0
+	skippedCount := 0
 
 	for _, cmd := range report.Commands {
-		if cmd.Passed {
+		switch cmd.Status {
+		case audit.StatusPassed:
 			passedCount++
 			fprintf(env.Out, "  [PASS] %s (%s)\n", cmd.Command, cmd.Duration.Round(time.Millisecond))
-		} else {
+		case audit.StatusNotExecutable:
+			notExecCount++
+			reason := cmd.Reason
+			if reason == "" {
+				reason = cmd.Error
+			}
+			fprintf(env.Out, "  [NOT-EXECUTABLE] %s (%s)\n", cmd.Command, reason)
+		case audit.StatusSkipped:
+			skippedCount++
+			fprintf(env.Out, "  [SKIPPED] %s\n", cmd.Command)
+		default:
 			failedCount++
 			if cmd.Error != "" {
 				fprintf(env.Out, "  [FAIL] %s (%s)\n", cmd.Command, cmd.Error)
@@ -111,7 +124,7 @@ func printAuditConsoleReport(env IO, report *audit.AuditReport, verbose bool) {
 		fprintf(env.Out, "Result: PASS (%d/%d verification commands passed in %s)\n\n",
 			passedCount, len(report.Commands), report.TotalTime.Round(time.Millisecond))
 	} else {
-		fprintf(env.Out, "Result: FAIL (%d passed, %d failed out of %d commands in %s)\n\n",
-			passedCount, failedCount, len(report.Commands), report.TotalTime.Round(time.Millisecond))
+		fprintf(env.Out, "Result: FAIL (%d passed, %d failed, %d not-executable, %d skipped out of %d commands in %s)\n\n",
+			passedCount, failedCount, notExecCount, skippedCount, len(report.Commands), report.TotalTime.Round(time.Millisecond))
 	}
 }

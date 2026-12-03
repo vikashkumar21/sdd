@@ -14,7 +14,11 @@ Status: Not run | In progress | Complete
 | R-001 | test | `<command>` | pass | <paste> | PASS / FAIL / NOT VERIFIED (reason) |
 
 ## 2. Commands run
-Record exact commands and the outcome of each.
+Record exact commands and the outcome of each. List executable commands for `sdd task audit` in the `sdd-audit` block below:
+
+```sdd-audit
+# Add one executable verification command per line
+```
 
 | Command | Result |
 |---|---|
