@@ -44,6 +44,9 @@ Status: living document · Last updated: 2026-10-26
 | M14 | Cognitive Bias Immunity, Unanchored Auditing & Heterogeneous Model Routing | T-057 – T-059 | 15 | Unanchored traceability ledger, ephemeral reviewer lifecycle, zero-negotiation loop isolation, heterogeneous role model routing in .sdd/roles.json |
 | M15 | Token Optimization, Context Hygiene & Provider Caching | T-060 – T-064 | 22 | Subagent model tier routing, lens-scoped review bundles, provider-aligned prefix caching, living doc micro-index, native transcript ingestion |
 | M16 | Documentation & Contract Hygiene | T-065 | 2 | Align MISSION.md scope and agent contract git-write rules across template and root contracts |
+| M17 | Non-Go Stack & Discovery Hardening (P0) | T-066 – T-068 | 15 | Stack-aware agent contracts, machine-readable configurable task audit, and spike-first discovery closure |
+| M18 | Ergonomics, Facts SSOT & Solo Mode (P1) | T-069 – T-073 | 25 | Allowed-value check messages & --fix, non-destructive upgrade, verified facts store, solo process mode & Claude Code transcripts, and machine-checkable coverage ledger |
+| M19 | Migration Pipeline & Onboarding Polish (P2) | T-074 – T-076 | 15 | Decision-aware deconflict scheduling, init onboarding (hooks/permissions/gitignore), and build log ingestion into Parking lot |
 
 ## 4. Tasks
 
@@ -198,6 +201,32 @@ Status: living document · Last updated: 2026-10-26
 |---|---|---|---|---|---|---|
 | T-065 | Align MISSION.md scope and contract git-write rules (GATE 2 / Rule 2 vs Rule 13) | S | T-064 | MISSION.md scope matches delivered capabilities; GATE 2 and Rule 2 explicitly carve out isolated task-branch commits per Rule 13; templates.Version bumped to 2.12.0 | none | Done |
 
+### M17 — Non-Go Stack & Discovery Hardening (P0)
+
+| ID | Title | Size | Depends on | Outcome | Decisions | Status |
+|---|---|---|---|---|---|---|
+| T-066 | Stack-aware agent contract (no Go-only rules in non-Go repos) | M | T-065 | Stack packs (`go`, `gradle`, `maven`, `npm`, `other`) supply test, lint, determinism, and confinement rules to `contract.md.tmpl`; `sdd check` flags foreign-stack tools; Go contracts stay byte-identical | none | Awaiting review |
+| T-067 | Machine-readable, configurable task audit (`sdd-audit` fenced blocks & `.sdd/audit.json`) | M | T-065 | `sdd task audit` executes explicit fenced `sdd-audit` command blocks (never prose table cells) against `.sdd/audit.json` whitelist, distinguishing passed/failed/not-executable/skipped | none | Not started |
+| T-068 | Spike-first discovery and spike closure | M | T-065 | `sdd prompt discovery` and discovery tasks default to `spike`; validated experiments table; lighter spike acceptance gate (`ACCEPTED T-xxx`); `sdd status` reports evidence coverage | none | Not started |
+
+### M18 — Ergonomics, Facts SSOT & Solo Mode (P1)
+
+| ID | Title | Size | Depends on | Outcome | Decisions | Status |
+|---|---|---|---|---|---|---|
+| T-069 | `sdd check`: allowed values in enum errors and mechanical `--fix` | S | T-065 | Every unrecognised enum error lists allowed values; idempotent `sdd check --fix` copies contracts and adds missing row stubs without editing prose | none | Not started |
+| T-070 | `sdd upgrade` section-level merge and no-op when templates unchanged | M | T-065 | Same template version outputs "nothing to do" with zero stray `.sdd-new` files; changed templates preview section-level 3-way merge without overwriting edited sections | none | Not started |
+| T-071 | Single source of truth for verified facts (`sdd fact add`, `{fact:F-xxx}`) | L | T-069 | `.sdd/facts/` stores verified facts; docs reference `{fact:F-xxx}`; `sdd check` validates fact refs, warns on unbacked numeric claims, and flags duplicates; migration importer | none | Not started |
+| T-072 | Solo/exploratory process mode and Claude Code transcript auto-record | M | T-068 | `process: solo\|team` in `.sdd/config`; solo mode simplifies contract/check to single independent review and optional telemetry; `record-tokens` auto-reads Claude Code transcripts | none | Not started |
+| T-073 | Machine-checkable Coverage Ledger and evidence grades | L | T-071 | Ledger rows carry cheap check commands and grades (`verified`, `inferred`, `owner`); `sdd check --rerun-ledger` detects count drift and zero-result regex sanity failures | none | Not started |
+
+### M19 — Migration Pipeline & Onboarding Polish (P2)
+
+| ID | Title | Size | Depends on | Outcome | Decisions | Status |
+|---|---|---|---|---|---|---|
+| T-074 | Decision-aware scheduling for parallel migration agents | L | T-068 | `sdd task deconflict` excludes tasks blocked by `Open` decisions or unmet `Depends on`; `sdd status` shows "blocked by human" state deterministically | none | Not started |
+| T-075 | `sdd init` onboarding: hooks, permissions, and context ignore | S | T-065 | `sdd init` offers/installs git hooks and permission configs, and proposes `.gitignore` entry for `.sdd/context/` | none | Not started |
+| T-076 | Ingest build logs into Parking lot (`sdd ingest --build-log`) | M | T-065 | `sdd ingest --build-log <file> --tool gradle\|maven` extracts and groups build/test failures (missing artifact, compile error, test failure) into `ROADMAP.md` Parking lot | none | Not started |
+
 ## 5. Unknown-technology protocol (spikes)
 
 Unfamiliar technology derails projects. To prevent that:
@@ -228,13 +257,16 @@ Unfamiliar technology derails projects. To prevent that:
 
 1. M0 through M14 are complete (58 tasks delivered).
 2. Release v1.11.1 tagged and cross-platform release binaries built.
-3. Milestone 16: Documentation & Contract Hygiene is complete (1/1 complete, 100%).
-4. Active task: none (M16 complete; 64 tasks delivered).
+3. Active milestone: Milestone 17: Non-Go Stack & Discovery Hardening (0/3 complete, 0%).
+4. Active task: T-066 Stack-aware agent contract (implementing).
 
 ## 9. Change log
 
 | Date | Change |
 |---|---|
+| 2026-12-03 | T-066: Stack-aware agent contract implementing |
+| 2026-12-03 | T-066: Stack-aware agent contract awaiting plan approval |
+| 2026-12-03 | M17–M19 added (T-066 to T-076 from pos Java/Gradle discovery backlog; SDD-11 --pdf excluded); T-066 specifying |
 | 2026-11-27 | Release v1.11.1: cross-platform static binaries (darwin, linux, windows), template version 2.12.0 (`MISSION.md` & contract git-write alignment, `internal/hook` lint fixes) |
 | 2026-11-27 | T-065: Align MISSION.md scope and contract git-write rules done |
 | 2026-11-27 | T-065: Align MISSION.md scope and contract git-write rules awaiting review |

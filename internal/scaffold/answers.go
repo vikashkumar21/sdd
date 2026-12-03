@@ -41,6 +41,7 @@ type Answers struct {
 	Purpose    string   `json:"purpose"`
 	Mode       string   `json:"mode"`
 	Maintainer string   `json:"maintainer"`
+	Stack      string   `json:"stack,omitempty"`
 	Languages  []string `json:"languages"`
 	Build      string   `json:"build,omitempty"`
 	Test       string   `json:"test,omitempty"`
@@ -84,6 +85,14 @@ func (a *Answers) Normalize() error {
 	}
 	a.Build, a.Test = strings.TrimSpace(a.Build), strings.TrimSpace(a.Test)
 	a.Lint, a.Format = strings.TrimSpace(a.Lint), strings.TrimSpace(a.Format)
+
+	if strings.TrimSpace(a.Stack) != "" {
+		stack, err := ParseStack(a.Stack)
+		if err != nil {
+			return err
+		}
+		a.Stack = stack
+	}
 
 	langs, err := canonical(a.Languages, templates.LanguageIDs(), "language")
 	if err != nil {
@@ -162,7 +171,43 @@ type Data struct {
 	Brownfield      bool
 	LanguageList    string
 	Packs           []templates.Pack
+	Stack           templates.Stack
 	ReviewStandards string
 	AgentFiles      []string
 	Detected        detect.Result
+}
+
+// ResolveStack returns the explicit stack if set, or infers one from build/test
+// commands and languages for legacy manifests without a stack field.
+func ResolveStack(a Answers) string {
+	if strings.TrimSpace(a.Stack) != "" {
+		return strings.ToLower(strings.TrimSpace(a.Stack))
+	}
+	cmds := strings.ToLower(a.Build + " " + a.Test)
+	switch {
+	case strings.Contains(cmds, "gradle"):
+		return "gradle"
+	case strings.Contains(cmds, "mvn"):
+		return "maven"
+	case strings.Contains(cmds, "npm"):
+		return "npm"
+	}
+	for _, l := range a.Languages {
+		if strings.EqualFold(l, "go") {
+			return "go"
+		}
+	}
+	return "other"
+}
+
+// ParseStack validates a single stack identifier against the known stack profiles.
+func ParseStack(v string) (string, error) {
+	if strings.TrimSpace(v) == "" {
+		return "", fmt.Errorf("stack cannot be empty (choose one of: %s)", strings.Join(templates.StackIDs(), ", "))
+	}
+	stacks, err := canonical([]string{v}, templates.StackIDs(), "stack")
+	if err != nil {
+		return "", err
+	}
+	return stacks[0], nil
 }

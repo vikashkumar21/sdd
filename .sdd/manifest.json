@@ -5,7 +5,7 @@
     "version": "0.1.0"
   },
   "templates": {
-    "version": "2.12.0"
+    "version": "2.13.0"
   },
   "generated": "2026-10-26",
   "answers": {
@@ -13,6 +13,7 @@
     "purpose": "Generate and check a spec-driven development kit (agent contracts, living documents, task templates) for any project, so any AI coding agent can take over under human-approved gates.",
     "mode": "brownfield",
     "maintainer": "Vikash",
+    "stack": "go",
     "languages": [
       "go"
     ],

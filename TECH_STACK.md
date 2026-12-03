@@ -2,7 +2,7 @@
 
 > **ALWAYS BE DETERMINISTIC. Human approval resolves every decision.**
 
-Status: living document · Last updated: 2026-10-26
+Status: living document · Last updated: 2026-12-03
 
 **How to read this file.** Every decision has an ID (`D-xxx`) in the Decision register (§6) with a status:
 
@@ -40,7 +40,7 @@ flowchart TD
     M["cmd/sdd: main"] --> C["internal/cli: dispatch, flags, prompts"]
     C --> D["detect: read-only scan"]
     C --> S["scaffold: Answers, Plan, Apply, manifest"]
-    S --> T["templates: embedded files, override dir, language packs"]
+    S --> T["templates: embedded files, override dir, language packs, stack profiles"]
     S --> B["block: managed-block markers"]
     S --> U["fsutil: atomic writes"]
     C --> K["check: consistency rules"]
@@ -78,9 +78,9 @@ flowchart TD
 ```
 cmd/sdd/              main: wires the real terminal, clock, and environment into cli.Run
 internal/cli/         command dispatch, flag parsing, prompts, init/check/feature/prompt commands
-internal/detect/      read-only project scan (languages, mode, suggested commands)
+internal/detect/      read-only project scan (languages, mode, stack, suggested commands)
 internal/scaffold/    answers, plan, apply, manifest
-internal/templates/   embedded templates (data/), override directory, language packs
+internal/templates/   embedded templates (data/), override directory, language packs, stack profiles (stacks/)
 internal/check/       consistency rules (testdata/dbguard-kit is a real hand-made kit used as a regression fixture)
 internal/feature/     creation of tasks/<typology>/T-xxx-<slug>/
 internal/roadmap/     parsing and editing of task rows
@@ -223,6 +223,7 @@ internal/version/     build version (set with -ldflags)
 | 2026-11-26 | Release v1.11.0 cross-platform static binaries (darwin, linux, windows), template version 2.11.0, and SHA256SUMS verified | Build, tests, and make dist | M17 |
 | 2026-11-26 | Contract git-write alignment (`GATE 2` & `Rule 2` aligned with `Rule 13`), `MISSION.md` §4 scope alignment, and template version `2.12.0` verified | Run in `internal/templates`, `internal/check`, and `internal/cli` tests (T-065) | M17 |
 | 2026-11-27 | Release v1.11.1 cross-platform static binaries (darwin, linux, windows), template version 2.12.0, and SHA256SUMS verified | Build, tests, and make dist | M17 |
+| 2026-12-03 | Stack-aware agent contract profiles (`go`, `gradle`, `maven`, `npm`, `other`), `detect.Result.SuggestedStack`, `sdd init --stack`, `contract-stack-mismatch` check, and template version `2.13.0` verified | Run in `internal/templates`, `internal/detect`, `internal/scaffold`, `internal/upgrade`, `internal/cli`, and `internal/check` tests (T-066) | M17 |
 
 ## 8. Dependency register
 

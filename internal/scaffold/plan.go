@@ -96,6 +96,13 @@ func BuildPlan(root string, a Answers, det detect.Result, set *templates.Set, no
 		data.AgentFiles = append(data.AgentFiles, AgentFile(id))
 	}
 
+	stackID := ResolveStack(a)
+	stack, err := set.Stack(stackID)
+	if err != nil {
+		return Plan{}, err
+	}
+	data.Stack = stack
+
 	p := Plan{Root: root, Data: data}
 
 	body, err := set.Render("base/contract.md.tmpl", data)

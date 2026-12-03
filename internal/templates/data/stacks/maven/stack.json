@@ -1,0 +1,7 @@
+{
+  "id": "maven",
+  "title": "Maven",
+  "verify_clause": "determinism verification (run tests twice with mvn test and compare)",
+  "purity_clause": "",
+  "confinement_clause": ""
+}

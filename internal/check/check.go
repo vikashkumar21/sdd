@@ -261,6 +261,7 @@ func (c *checker) run() {
 	c.checkTechStackDependencies()
 	if hasManifest && mErr == nil {
 		c.checkManifestDrift(manifest)
+		c.checkContractStack(agents, manifest)
 	}
 	c.checkOptionalAgents(agents)
 	c.checkContextManifest()
@@ -270,6 +271,56 @@ func (c *checker) run() {
 	c.checkCoordinatorTierDispatch(agents)
 	c.checkWorktrees(tasks)
 	c.checkPassportConsistency(tasks)
+}
+
+func (c *checker) checkContractStack(agents []string, m scaffold.Manifest) {
+	stackID := scaffold.ResolveStack(m.Answers)
+	hasLang := map[string]bool{}
+	for _, l := range m.Answers.Languages {
+		hasLang[strings.ToLower(strings.TrimSpace(l))] = true
+	}
+	foreignByStack := []struct {
+		stack  string
+		lang   string
+		tokens []string
+	}{
+		{"go", "go", []string{"-race", "-count=2", "os.Root", "standard library purity"}},
+		{"gradle", "java", []string{"--rerun-tasks", "./gradlew"}},
+		{"maven", "java", []string{"mvn test", "./mvnw"}},
+		{"npm", "typescript", []string{"npm test"}},
+	}
+	var forbidden []string
+	for _, entry := range foreignByStack {
+		if entry.stack == stackID {
+			continue
+		}
+		if hasLang[entry.lang] || (entry.stack == "npm" && hasLang["javascript"]) {
+			continue
+		}
+		forbidden = append(forbidden, entry.tokens...)
+	}
+	for _, rel := range agents {
+		text, ok := c.load(rel)
+		if !ok {
+			continue
+		}
+		inner, ok := block.Inner(text)
+		if !ok {
+			continue
+		}
+		startLine := 1
+		if idx := strings.Index(text, inner); idx > 0 {
+			startLine = 1 + strings.Count(text[:idx], "\n")
+		}
+		for i, line := range strings.Split(inner, "\n") {
+			for _, tok := range forbidden {
+				if strings.Contains(line, tok) {
+					c.add(Error, rel, startLine+i, "contract-stack-mismatch",
+						"contract for stack %q references foreign-stack tool %q", stackID, tok)
+				}
+			}
+		}
+	}
 }
 
 func (c *checker) checkWorktrees(tasks []roadmap.Task) {

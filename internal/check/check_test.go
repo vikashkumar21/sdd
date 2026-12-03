@@ -2013,20 +2013,17 @@ func TestCheckContractsMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading manifest: %v", err)
 	}
-	var manifest struct {
-		Answers struct {
-			Project    string   `json:"project"`
-			Agents     []string `json:"agents"`
-			Languages  []string `json:"languages"`
-			ExtraRules []string `json:"extraRules"`
-		} `json:"answers"`
-	}
+	var manifest scaffold.Manifest
 	if err := json.Unmarshal(manifestData, &manifest); err != nil {
 		t.Fatalf("unmarshalling manifest: %v", err)
 	}
 	tmplSet, err := templates.New("")
 	if err != nil {
 		t.Fatalf("loading templates: %v", err)
+	}
+	stack, err := tmplSet.Stack(scaffold.ResolveStack(manifest.Answers))
+	if err != nil {
+		t.Fatalf("loading stack: %v", err)
 	}
 	var agentFilesList []string
 	for _, a := range manifest.Answers.Agents {
@@ -2045,11 +2042,13 @@ func TestCheckContractsMatch(t *testing.T) {
 		AgentFiles []string
 		ExtraRules []string
 		Packs      []templates.Pack
+		Stack      templates.Stack
 	}{
 		Project:    manifest.Answers.Project,
 		AgentFiles: agentFilesList,
 		ExtraRules: manifest.Answers.ExtraRules,
 		Packs:      packs,
+		Stack:      stack,
 	})
 	if err != nil {
 		t.Fatalf("rendering base/contract.md.tmpl: %v", err)
@@ -2059,4 +2058,185 @@ func TestCheckContractsMatch(t *testing.T) {
 	if normRendered != normInner {
 		t.Errorf("rendered base/contract.md.tmpl does not match contract in %s", agentFiles[0])
 	}
+}
+
+func TestCheckStackMismatch(t *testing.T) {
+	t.Run("gradle kit passes", func(t *testing.T) {
+		root := t.TempDir()
+		set, err := templates.New("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		det, _ := detect.Detect(root)
+		a := scaffold.Answers{
+			Project: "pos", Mode: scaffold.ModeBrownfield, Maintainer: "Vik",
+			Stack: "gradle", Languages: []string{"java"},
+			Build: "./gradlew build", Test: "./gradlew test",
+			Agents: []string{"claude"},
+		}
+		p, err := scaffold.BuildPlan(root, a, det, set, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scaffold.Apply(p, now, ""); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			if f.Rule == "contract-stack-mismatch" {
+				t.Errorf("unexpected contract-stack-mismatch: %+v", f)
+			}
+		}
+	})
+
+	t.Run("gradle kit with -race fails", func(t *testing.T) {
+		root := t.TempDir()
+		set, err := templates.New("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		det, _ := detect.Detect(root)
+		a := scaffold.Answers{
+			Project: "pos", Mode: scaffold.ModeBrownfield, Maintainer: "Vik",
+			Stack: "gradle", Languages: []string{"java"},
+			Agents: []string{"claude"},
+		}
+		p, err := scaffold.BuildPlan(root, a, det, set, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scaffold.Apply(p, now, ""); err != nil {
+			t.Fatal(err)
+		}
+		claudePath := filepath.Join(root, "CLAUDE.md")
+		data, err := os.ReadFile(claudePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mutated := strings.Replace(string(data), "run tests twice with --rerun-tasks and compare", "run go test -race", 1)
+		if err := os.WriteFile(claudePath, []byte(mutated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, f := range res.Findings {
+			if f.Rule == "contract-stack-mismatch" && f.Severity == Error {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected contract-stack-mismatch Error, got %+v", res.Findings)
+		}
+	})
+
+	t.Run("go kit with --rerun-tasks fails", func(t *testing.T) {
+		root := t.TempDir()
+		set, err := templates.New("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		det, _ := detect.Detect(root)
+		a := scaffold.Answers{
+			Project: "godemo", Mode: scaffold.ModeBrownfield, Maintainer: "Vik",
+			Stack: "go", Languages: []string{"go"},
+			Agents: []string{"claude"},
+		}
+		p, err := scaffold.BuildPlan(root, a, det, set, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scaffold.Apply(p, now, ""); err != nil {
+			t.Fatal(err)
+		}
+		claudePath := filepath.Join(root, "CLAUDE.md")
+		data, err := os.ReadFile(claudePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mutated := strings.Replace(string(data), "determinism verification (`-count=2`)", "run tests twice with --rerun-tasks", 1)
+		if err := os.WriteFile(claudePath, []byte(mutated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, f := range res.Findings {
+			if f.Rule == "contract-stack-mismatch" && f.Severity == Error {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected contract-stack-mismatch Error, got %+v", res.Findings)
+		}
+	})
+
+	t.Run("polyglot go and npm kit passes", func(t *testing.T) {
+		root := t.TempDir()
+		set, err := templates.New("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		det, _ := detect.Detect(root)
+		a := scaffold.Answers{
+			Project: "poly", Mode: scaffold.ModeBrownfield, Maintainer: "Vik",
+			Stack: "npm", Languages: []string{"go", "typescript"},
+			Agents:     []string{"claude"},
+			ExtraRules: []string{"Run go test -race on Go services."},
+		}
+		p, err := scaffold.BuildPlan(root, a, det, set, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scaffold.Apply(p, now, ""); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			if f.Rule == "contract-stack-mismatch" {
+				t.Errorf("unexpected contract-stack-mismatch on polyglot repo: %+v", f)
+			}
+		}
+	})
+
+	t.Run("polyglot go and java kit passes", func(t *testing.T) {
+		root := t.TempDir()
+		set, err := templates.New("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		det, _ := detect.Detect(root)
+		a := scaffold.Answers{
+			Project: "polyjava", Mode: scaffold.ModeBrownfield, Maintainer: "Vik",
+			Stack: "go", Languages: []string{"go", "java"},
+			Agents:     []string{"claude"},
+			ExtraRules: []string{"Run ./gradlew test --rerun-tasks for Java modules."},
+		}
+		p, err := scaffold.BuildPlan(root, a, det, set, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scaffold.Apply(p, now, ""); err != nil {
+			t.Fatal(err)
+		}
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			if f.Rule == "contract-stack-mismatch" {
+				t.Errorf("unexpected contract-stack-mismatch on polyglot go+java repo: %+v", f)
+			}
+		}
+	})
 }

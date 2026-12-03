@@ -167,9 +167,9 @@ func TestInitDryRunWritesNothing(t *testing.T) {
 
 func TestInteractiveInit(t *testing.T) {
 	root := t.TempDir()
-	// mode (invalid, then valid), name, purpose, languages, maintainer, build, test, lint, format, agents, two rules, finish, confirm
+	// mode (invalid, then valid), name, purpose, languages, stack, maintainer, build, test, lint, format, agents, two rules, finish, confirm
 	script := strings.Join([]string{
-		"yellowfield", "greenfield", "widgets", "Sells widgets.", "go, python", "Vik", "make build", "make test", "", "",
+		"yellowfield", "greenfield", "widgets", "Sells widgets.", "go, python", "go", "Vik", "make build", "make test", "", "",
 		"claude,agents", "Always use the sandbox.", "Never email customers.", "", "y",
 	}, "\n") + "\n"
 	r := exec(t, script, true, "", "init", "--dir", root)
@@ -184,7 +184,7 @@ func TestInteractiveInit(t *testing.T) {
 		t.Fatalf("manifest: %v %v", ok, err)
 	}
 	a := m.Answers
-	if a.Project != "widgets" || a.Maintainer != "Vik" || a.Build != "make build" || a.Lint != "" {
+	if a.Project != "widgets" || a.Maintainer != "Vik" || a.Build != "make build" || a.Lint != "" || a.Stack != "go" {
 		t.Errorf("answers not captured: %+v", a)
 	}
 	if strings.Join(a.Languages, ",") != "go,python" || strings.Join(a.Agents, ",") != "claude,agents" {
@@ -203,7 +203,7 @@ func TestInteractiveInit(t *testing.T) {
 
 func TestInteractiveAbortWritesNothing(t *testing.T) {
 	root := t.TempDir()
-	script := strings.Repeat("\n", 12) + "n\n"
+	script := strings.Repeat("\n", 13) + "n\n"
 	r := exec(t, script, true, "", "init", "--dir", root)
 	if r.code != 1 || !strings.Contains(r.out, "Aborted") {
 		t.Fatalf("expected abort: %+v", r)
@@ -219,6 +219,60 @@ func TestInteractiveEndOfInputDefaultsButNeverConfirms(t *testing.T) {
 	if r.code != 1 || exists(root, "MISSION.md") {
 		t.Fatalf("EOF must not be treated as confirmation: %+v", r)
 	}
+}
+
+func TestInitStack(t *testing.T) {
+	t.Run("auto-detects gradle", func(t *testing.T) {
+		root := t.TempDir()
+		put(t, root, "build.gradle", "")
+		put(t, root, "gradlew", "")
+		put(t, root, "src/A.java", "class A {}")
+		r := exec(t, "", false, "", "init", "--yes", "--dir", root)
+		if r.code != 0 {
+			t.Fatalf("init failed: %+v", r)
+		}
+		claude := read(t, root, "CLAUDE.md")
+		if !strings.Contains(claude, "run tests twice with --rerun-tasks and compare") {
+			t.Errorf("gradle CLAUDE.md missing gradle determinism clause")
+		}
+		for _, forbidden := range []string{"-race", "-count=2", "os.Root"} {
+			if strings.Contains(claude, forbidden) {
+				t.Errorf("gradle CLAUDE.md unexpectedly contains %q", forbidden)
+			}
+		}
+		m, ok, err := scaffold.ReadManifest(root)
+		if err != nil || !ok || m.Answers.Stack != "gradle" {
+			t.Fatalf("manifest stack = %q (ok=%v err=%v)", m.Answers.Stack, ok, err)
+		}
+	})
+
+	t.Run("explicit --stack flag", func(t *testing.T) {
+		root := t.TempDir()
+		r := exec(t, "", false, "", "init", "--yes", "--dir", root, "--stack", "maven", "--lang", "java")
+		if r.code != 0 {
+			t.Fatalf("init failed: %+v", r)
+		}
+		claude := read(t, root, "CLAUDE.md")
+		if !strings.Contains(claude, "mvn test") {
+			t.Errorf("maven CLAUDE.md missing maven verify clause")
+		}
+	})
+
+	t.Run("invalid --stack rejected", func(t *testing.T) {
+		root := t.TempDir()
+		r := exec(t, "", false, "", "init", "--yes", "--dir", root, "--stack", "bazel")
+		if r.code == 0 {
+			t.Fatalf("expected non-zero exit for invalid --stack, got: %+v", r)
+		}
+	})
+
+	t.Run("empty --stack rejected", func(t *testing.T) {
+		root := t.TempDir()
+		r := exec(t, "", false, "", "init", "--yes", "--dir", root, "--stack", "")
+		if r.code == 0 {
+			t.Fatalf("expected non-zero exit for empty --stack, got: %+v", r)
+		}
+	})
 }
 
 func TestBrownfieldKeepsExistingFilesAndMergesAgentFile(t *testing.T) {
