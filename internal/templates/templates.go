@@ -18,7 +18,7 @@ import (
 
 // Version identifies the embedded template set. Bump it whenever any template
 // changes so that generated projects record which templates they came from.
-const Version = "2.14.0"
+const Version = "2.15.0"
 
 //go:embed all:data
 var embedded embed.FS

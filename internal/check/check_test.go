@@ -1279,6 +1279,159 @@ func TestTypologyChecks(t *testing.T) {
 	}
 }
 
+func setRoadmapTaskRow(t *testing.T, root, id, title, status string) {
+	t.Helper()
+	rm, err := os.ReadFile(filepath.Join(root, "ROADMAP.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(rm), "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "| "+id+" |") {
+			lines[i] = "| " + id + " | " + title + " | S | T-000 | Spike findings | none | " + status + " |"
+		}
+	}
+	put(t, root, "ROADMAP.md", strings.Join(lines, "\n"))
+}
+
+func TestCheckSpikeExperiments(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    string
+		row       string
+		wantError bool
+	}{
+		{"empty result fails", "Implementing", "| E1 | `./gradlew test` | | O |", true},
+		{"empty command fails", "Implementing", "| E1 | | 12 passed | O |", true},
+		{"inline pipe in command with empty result fails", "Implementing", "| E1 | `go test ./... | grep FAIL` | | O |", true},
+		{"informational empty grade passes", "Implementing", "| E1 | `./gradlew test` | 12 passed | |", false},
+		{"template placeholder skipped in implementing", "Implementing", "| E1 | `<command>` | <observed output> | O |", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := generate(t)
+			setRoadmapTaskRow(t, root, "T-001", "Gradle spike", tc.status)
+			put(t, root, "tasks/spikes/T-001-gradle-spike/hypotheses.md", "# Hypotheses\n")
+			put(t, root, "tasks/spikes/T-001-gradle-spike/plan.md", "# Plan\nApproved by: Vikash\n")
+			put(t, root, "tasks/spikes/T-001-gradle-spike/findings.md", "# Findings\nStatus: Draft\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n"+tc.row+"\n")
+
+			res, err := Run(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, f := range res.Findings {
+				if f.Rule == "spike-experiments" && f.Severity == Error {
+					found = true
+				}
+			}
+			if found != tc.wantError {
+				t.Fatalf("spike-experiments Error = %v, want %v (findings: %+v)", found, tc.wantError, res.Findings)
+			}
+		})
+	}
+}
+
+func TestCheckSpikeClosure(t *testing.T) {
+	t.Run("accepted spike closes without validation or review", func(t *testing.T) {
+		root := generate(t)
+		setRoadmapTaskRow(t, root, "T-001", "Gradle build spike", "Done")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/hypotheses.md", "# Hypotheses\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/plan.md", "# Plan\nApproved by: Vikash\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/findings.md", "# Findings\nStatus: Concluded\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n| E1 | `./gradlew test` | 12 passed | O |\n\n## 7. Spike Acceptance\nAccepted by: Vikash   Date: 2026-12-04   Phrase received: `ACCEPTED T-001`\n")
+
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			if f.Severity == Error {
+				t.Errorf("unexpected error on accepted spike: %+v", f)
+			}
+		}
+	})
+
+	t.Run("unaccepted done spike fails", func(t *testing.T) {
+		root := generate(t)
+		setRoadmapTaskRow(t, root, "T-001", "Discovery spike", "Done")
+		put(t, root, "tasks/spikes/T-001-discovery/hypotheses.md", "# Hypotheses\n")
+		put(t, root, "tasks/spikes/T-001-discovery/plan.md", "# Plan\nApproved by: Vikash\n")
+		put(t, root, "tasks/spikes/T-001-discovery/findings.md", "# Findings\nStatus: Draft | Concluded\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n| E1 | `<command>` | <observed output> | O |\n\n## 7. Spike Acceptance\nAccepted by: ______   Date: ______   Phrase received: `ACCEPTED T-001`\n")
+
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundClosure := false
+		for _, f := range res.Findings {
+			if f.Rule == "spike-closure" && f.Severity == Error {
+				foundClosure = true
+			}
+		}
+		if !foundClosure {
+			t.Fatalf("expected spike-closure Error for unaccepted done spike, got %+v", res.Findings)
+		}
+	})
+
+	t.Run("lowercase blank accepted by fails", func(t *testing.T) {
+		root := generate(t)
+		setRoadmapTaskRow(t, root, "T-001", "Gradle build spike", "Done")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/hypotheses.md", "# Hypotheses\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/plan.md", "# Plan\nApproved by: Vikash\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/findings.md", "# Findings\nStatus: Concluded\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n| E1 | `./gradlew test` | 12 passed | O |\n\n## 7. Spike Acceptance\naccepted by: <human>   Date: 2026-12-04   Phrase received: `ACCEPTED T-001`\n")
+
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundClosure := false
+		for _, f := range res.Findings {
+			if f.Rule == "spike-closure" && f.Severity == Error {
+				foundClosure = true
+			}
+		}
+		if !foundClosure {
+			t.Fatalf("expected spike-closure Error for lowercase <human> accepted by, got %+v", res.Findings)
+		}
+	})
+
+	t.Run("awaiting review concluded spike passes without accepted by", func(t *testing.T) {
+		root := generate(t)
+		setRoadmapTaskRow(t, root, "T-001", "Gradle build spike", "Awaiting review")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/hypotheses.md", "# Hypotheses\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/plan.md", "# Plan\nApproved by: Vikash\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/findings.md", "# Findings\nStatus: Concluded\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n| E1 | `./gradlew test` | 12 passed | O |\n\n## 7. Spike Acceptance\nAccepted by: ______   Date: ______   Phrase received: `ACCEPTED T-001`\n")
+
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			if f.Severity == Error {
+				t.Errorf("unexpected error on concluded awaiting-review spike: %+v", f)
+			}
+		}
+	})
+
+	t.Run("multibyte expanding rune before Date does not panic", func(t *testing.T) {
+		root := generate(t)
+		setRoadmapTaskRow(t, root, "T-001", "Gradle build spike", "Done")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/hypotheses.md", "# Hypotheses\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/plan.md", "# Plan\nApproved by: Vikash\n")
+		put(t, root, "tasks/spikes/T-001-gradle-spike/findings.md", "# Findings\nStatus: Concluded\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n| E1 | `./gradlew test` | 12 passed | O |\n\n## 7. Spike Acceptance\nAccepted by: İİİİİİ Date: 2026-12-04   Phrase received: `ACCEPTED T-001`\n")
+
+		res, err := Run(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range res.Findings {
+			if f.Severity == Error {
+				t.Errorf("unexpected error with multibyte rune Accepted by: %+v", f)
+			}
+		}
+	})
+}
+
 func TestCheckWorktrees(t *testing.T) {
 	root := generate(t)
 

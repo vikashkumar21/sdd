@@ -267,3 +267,30 @@ exit status 1
 		t.Errorf("expected read error message, got: %s", errOut.String())
 	}
 }
+
+func TestTaskNewDefaultSpikeAndDiscoveryAlias(t *testing.T) {
+	root := t.TempDir()
+	roadmap := "# ROADMAP\n\n| ID | Title | Status |\n|---|---|---|\n| T-001 | Initial discovery | Not started |\n| T-002 | Second discovery | Not started |\n"
+	if err := os.WriteFile(filepath.Join(root, "ROADMAP.md"), []byte(roadmap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	env := IO{In: strings.NewReader(""), Out: &out, Err: &errOut}
+
+	if code := Run([]string{"task", "new", "T-001", "initial-discovery", "--dir", root}, env); code != 0 {
+		t.Fatalf("default task new failed (%d): %s", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tasks", "spikes", "T-001-initial-discovery", "hypotheses.md")); err != nil {
+		t.Fatalf("expected tasks/spikes/T-001-initial-discovery/hypotheses.md: %v", err)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := Run([]string{"task", "new", "--type", "discovery", "T-002", "second-discovery", "--dir", root}, env); code != 0 {
+		t.Fatalf("task new --type discovery failed (%d): %s", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tasks", "spikes", "T-002-second-discovery", "findings.md")); err != nil {
+		t.Fatalf("expected tasks/spikes/T-002-second-discovery/findings.md: %v", err)
+	}
+}

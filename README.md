@@ -72,12 +72,12 @@ sdd check --fix          # interactive mechanical repair (contract parity, table
 sdd check --fix --dry-run # preview repairs with unified diffs without modifying files
 sdd check --fix --yes    # apply repairs without confirmation (backs up to .sdd/backup/)
 
-sdd status               # summarise roadmap milestones, active tasks, and pending gates
+sdd status               # summarise roadmap milestones, active tasks, evidence coverage, and pending gates
 sdd status --compact     # display compact project passport micro-index (<= 500 tokens)
 sdd status --json        # machine-readable JSON summary for agent orchestration and CI
 sdd passport             # display compact project passport micro-index (--json, --dir)
 
-sdd task new --type feature T-003 upgrade-command # unified task scaffolding across all 4 typologies under tasks/
+sdd task new T-003 upgrade-command                # unified task scaffolding (defaults to spike; --type feature|bugfix|hotfix|spike|discovery)
 sdd feature new T-003 upgrade-command         # creates tasks/features/T-003-upgrade-command/ from your templates
 sdd bugfix new T-003 upgrade-command          # creates tasks/bugfixes/T-003-upgrade-command/ (reproduction & RCA)
 sdd hotfix new T-003 upgrade-command          # creates tasks/hotfixes/T-003-upgrade-command/ (incident & patch)

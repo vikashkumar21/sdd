@@ -397,6 +397,12 @@ func TestNewAllTypologies(t *testing.T) {
 	if !strings.Contains(hyp, "Disposable Prototype Boundary") {
 		t.Errorf("expected hypotheses.md to have Disposable Prototype Boundary: %s", hyp)
 	}
+
+	// 5. Discovery alias maps to spike
+	typ, err := ParseTypology("discovery")
+	if err != nil || typ != TypologySpike {
+		t.Fatalf("ParseTypology(\"discovery\") = (%q, %v), want (%q, nil)", typ, err, TypologySpike)
+	}
 }
 
 func TestNewFromCILog(t *testing.T) {

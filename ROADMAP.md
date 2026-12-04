@@ -206,8 +206,8 @@ Status: living document · Last updated: 2026-10-26
 | ID | Title | Size | Depends on | Outcome | Decisions | Status |
 |---|---|---|---|---|---|---|
 | T-066 | Stack-aware agent contract (no Go-only rules in non-Go repos) | M | T-065 | Stack packs (`go`, `gradle`, `maven`, `npm`, `other`) supply test, lint, determinism, and confinement rules to `contract.md.tmpl`; `sdd check` flags foreign-stack tools; Go contracts stay byte-identical | none | Done |
-| T-067 | Machine-readable, configurable task audit (`sdd-audit` fenced blocks & `.sdd/audit.json`) | M | T-065 | `sdd task audit` executes explicit fenced `sdd-audit` command blocks (never prose table cells) against `.sdd/audit.json` whitelist, distinguishing passed/failed/not-executable/skipped | none | Awaiting review |
-| T-068 | Spike-first discovery and spike closure | M | T-065 | `sdd prompt discovery` and discovery tasks default to `spike`; validated experiments table; lighter spike acceptance gate (`ACCEPTED T-xxx`); `sdd status` reports evidence coverage | none | Not started |
+| T-067 | Machine-readable, configurable task audit (`sdd-audit` fenced blocks & `.sdd/audit.json`) | M | T-065 | `sdd task audit` executes explicit fenced `sdd-audit` command blocks (never prose table cells) against `.sdd/audit.json` whitelist, distinguishing passed/failed/not-executable/skipped | none | Done |
+| T-068 | Spike-first discovery and spike closure | M | T-065 | `sdd prompt discovery` and discovery tasks default to `spike`; validated experiments table; lighter spike acceptance gate (`ACCEPTED T-xxx`); `sdd status` reports evidence coverage | none | Awaiting review |
 
 ### M18 — Ergonomics, Facts SSOT & Solo Mode (P1)
 

@@ -672,3 +672,63 @@ func TestStatusJSONTokens(t *testing.T) {
 		t.Errorf("expected Token Telemetry in rendered text:\n%s", text)
 	}
 }
+
+func TestStatusEvidenceCoverage(t *testing.T) {
+	root := t.TempDir()
+	roadmap := `# ROADMAP — sdd
+
+### M1 — Discovery & Core
+
+| ID | Title | Size | Depends on | Outcome | Decisions | Status |
+|---|---|---|---|---|---|---|
+| T-001 | Gradle spike | S | none | Findings | none | Awaiting review |
+| T-002 | Feature impl | S | T-001 | Code | none | Implementing |
+| T-003 | Missing docs | S | none | Docs | none | Implementing |
+`
+	if err := os.WriteFile(filepath.Join(root, "ROADMAP.md"), []byte(roadmap), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	spikeDir := filepath.Join(root, "tasks", "spikes", "T-001-gradle-spike")
+	_ = os.MkdirAll(spikeDir, 0o755)
+	_ = os.WriteFile(filepath.Join(spikeDir, "findings.md"), []byte("# Findings\n\n## Experiments\n\n| ID | Command | Result | Grade |\n|---|---|---|---|\n| E1 | `./gradlew test` | 12 passed | O |\n| E2 | `go test ./... | grep FAIL` | | O |\n"), 0o644)
+
+	featDir := filepath.Join(root, "tasks", "features", "T-002-feature-impl")
+	_ = os.MkdirAll(featDir, 0o755)
+	_ = os.WriteFile(filepath.Join(featDir, "validation.md"), []byte("# Validation\n\n## 1. Traceability matrix\n\n| Req | Method | Command / test | Expected | Actual | Result |\n|---|---|---|---|---|---|\n| R-001 | test | `go test` | ok | ok | PASS |\n| R-002 | test | `go vet` | ok | ok | Verified |\n| R-003 | test | `lint` | ok | pending | NOT RUN |\n"), 0o644)
+
+	ps, err := status.Scan(root)
+	if err != nil {
+		t.Fatalf("Scan failed: %v", err)
+	}
+
+	byID := map[string]status.TaskInfo{}
+	for _, at := range ps.ActiveTasks {
+		byID[at.ID] = at
+	}
+
+	if byID["T-001"].Evidence == nil || byID["T-001"].Evidence.Covered != 1 || byID["T-001"].Evidence.Total != 2 || byID["T-001"].Evidence.Percent != 50 {
+		t.Fatalf("T-001 evidence = %+v, want 1/2 (50%%)", byID["T-001"].Evidence)
+	}
+	if byID["T-001"].Gate == nil || !strings.Contains(byID["T-001"].Gate.Action, "ACCEPTED T-001") {
+		t.Fatalf("T-001 gate action = %+v, want ACCEPTED T-001", byID["T-001"].Gate)
+	}
+	if byID["T-002"].Evidence == nil || byID["T-002"].Evidence.Covered != 2 || byID["T-002"].Evidence.Total != 3 || byID["T-002"].Evidence.Percent != 66 {
+		t.Fatalf("T-002 evidence = %+v, want 2/3 (66%%)", byID["T-002"].Evidence)
+	}
+	if byID["T-003"].Evidence != nil {
+		t.Fatalf("T-003 missing docs should have nil Evidence, got %+v", byID["T-003"].Evidence)
+	}
+
+	text := status.RenderText(ps)
+	if !strings.Contains(text, "Evidence:  1/2 (50%)") || !strings.Contains(text, "Evidence:  2/3 (66%)") {
+		t.Errorf("RenderText missing evidence coverage:\n%s", text)
+	}
+	jsonBytes, err := status.RenderJSON(ps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(jsonBytes), `"evidence":`) {
+		t.Errorf("RenderJSON missing evidence field:\n%s", string(jsonBytes))
+	}
+}

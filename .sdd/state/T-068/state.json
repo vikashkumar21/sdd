@@ -1,0 +1,14 @@
+{
+  "ingest": {
+    "file:8a70100cf53182db": {
+      "last_step": 24762,
+      "role": "coordinator"
+    }
+  },
+  "tokens": {
+    "cache_read_tokens": 23824187,
+    "input_tokens": 537643,
+    "output_tokens": 63882,
+    "total_tokens": 24425712
+  }
+}

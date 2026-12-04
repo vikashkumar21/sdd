@@ -309,6 +309,51 @@ func TestPromptDiscovery_NegativeCases(t *testing.T) {
 	}
 }
 
+func TestPromptDiscovery_AutoScaffoldsSpike(t *testing.T) {
+	tmp := t.TempDir()
+	roadmapContent := "# ROADMAP\n\n| ID | Title | Status |\n|---|---|---|\n| T-001 | Initial codebase discovery | Not started |\n"
+	if err := os.WriteFile(filepath.Join(tmp, "ROADMAP.md"), []byte(roadmapContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	env := IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}
+
+	if code := runPromptDiscovery([]string{"--dir", tmp}, env); code != 0 {
+		t.Fatalf("runPromptDiscovery failed (%d): %s", code, stderr.String())
+	}
+	spikeDir := filepath.Join(tmp, "tasks", "spikes", "T-001-initial-codebase-discovery")
+	if _, err := os.Stat(filepath.Join(spikeDir, "findings.md")); err != nil {
+		t.Fatalf("expected spike folder auto-scaffolded at %s: %v", spikeDir, err)
+	}
+	if !strings.Contains(stdout.String(), "ACCEPTED T-xxx") {
+		t.Errorf("expected prompt discovery output to mention ACCEPTED T-xxx")
+	}
+
+	// Negative case: --scaffold with task ID absent from ROADMAP.md fails cleanly
+	stdout.Reset()
+	stderr.Reset()
+	if code := runPromptDiscovery([]string{"--dir", tmp, "--scaffold", "T-009"}, env); code != 1 {
+		t.Fatalf("expected exit 1 for --scaffold T-009 absent from ROADMAP, got %d", code)
+	}
+	if !strings.Contains(stderr.String(), "has no task row in ROADMAP.md") {
+		t.Errorf("expected ROADMAP error for --scaffold T-009, got: %s", stderr.String())
+	}
+
+	// Positive case: --scaffold with task ID present in ROADMAP.md scaffolds tasks/spikes/T-009-*
+	roadmapContent += "| T-009 | Explore Gradle build | Not started |\n"
+	if err := os.WriteFile(filepath.Join(tmp, "ROADMAP.md"), []byte(roadmapContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runPromptDiscovery([]string{"--dir", tmp, "--scaffold", "T-009"}, env); code != 0 {
+		t.Fatalf("runPromptDiscovery --scaffold T-009 failed (%d): %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "tasks", "spikes", "T-009-explore-gradle-build", "findings.md")); err != nil {
+		t.Fatalf("expected spike folder scaffolded for --scaffold T-009: %v", err)
+	}
+}
+
 func TestPromptDiscovery_RoadmapFallback(t *testing.T) {
 	tmp := t.TempDir()
 
