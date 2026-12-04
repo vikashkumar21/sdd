@@ -774,6 +774,11 @@ func (c *checker) checkFeatures(tasks []roadmap.Task) {
 						}
 					}
 				}
+				if topo.name == "spikes" {
+					if findings, ok := c.load(rel + "/findings.md"); ok {
+						c.checkSpikeFindings(rel+"/findings.md", findings, id, status[id])
+					}
+				}
 				c.checkGateDiscipline(rel, status[id])
 				if topo.name == "features" || topo.name == "bugfixes" {
 					c.checkReviewDocument(rel, status[id])
@@ -832,6 +837,117 @@ func (c *checker) checkFeatures(tasks []roadmap.Task) {
 			}
 		}
 	}
+}
+
+func (c *checker) checkSpikeFindings(rel, content, id, taskStatus string) {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	inExp := false
+	hasExpSection := false
+	validRows := 0
+	isConcluded := false
+	hasAcceptedBy := false
+
+	for i, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		lower := strings.ToLower(trimmed)
+
+		if strings.HasPrefix(lower, "status:") {
+			val := strings.TrimSpace(strings.TrimPrefix(lower, "status:"))
+			if val == "concluded" {
+				isConcluded = true
+			}
+		}
+		if strings.HasPrefix(lower, "accepted by:") {
+			rest := strings.TrimSpace(trimmed[len("accepted by:"):])
+			lowerRest := strings.ToLower(rest)
+			if idx := strings.Index(lowerRest, "date:"); idx >= 0 {
+				rest = strings.TrimSpace(lowerRest[:idx])
+			}
+			if rest != "" && !strings.Contains(rest, "___") && !strings.EqualFold(rest, "<human>") {
+				hasAcceptedBy = true
+			}
+		}
+
+		if strings.HasPrefix(trimmed, "## ") {
+			heading := strings.TrimSpace(strings.TrimPrefix(lower, "## "))
+			if heading == "experiments" || strings.HasSuffix(heading, ". experiments") {
+				inExp = true
+				hasExpSection = true
+				continue
+			}
+			inExp = false
+		}
+
+		if !inExp || !strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, "---") {
+			continue
+		}
+		cells := splitPipeTableCells(trimmed)
+		if len(cells) < 3 {
+			continue
+		}
+		idCell := strings.TrimSpace(cells[0])
+		cmdCell := strings.TrimSpace(cells[1])
+		resCell := strings.TrimSpace(cells[2])
+		if strings.EqualFold(idCell, "id") && strings.EqualFold(cmdCell, "command") {
+			continue
+		}
+		isClosed := taskStatus == "awaiting review" || taskStatus == "done"
+		isTemplatePlaceholder := strings.Contains(cmdCell, "<command>") || strings.Contains(resCell, "<observed output>")
+		if !isClosed && isTemplatePlaceholder {
+			continue
+		}
+		if cmdCell == "" || resCell == "" || isTemplatePlaceholder {
+			c.add(Error, rel, i+1, "spike-experiments", "experiment row %q must have non-empty Command and Result", idCell)
+			continue
+		}
+		validRows++
+	}
+
+	if taskStatus == "awaiting review" || taskStatus == "done" {
+		if !hasExpSection || validRows == 0 {
+			c.add(Error, rel, 0, "spike-experiments", "spike %s is %s but findings.md has no validated ## Experiments rows", id, taskStatus)
+		}
+		if !isConcluded {
+			c.add(Error, rel, 0, "spike-closure", "spike %s is %s but findings.md Status is not Concluded", id, taskStatus)
+		}
+		if taskStatus == "done" && !hasAcceptedBy {
+			c.add(Error, rel, 0, "spike-closure", "spike %s is Done but findings.md Accepted by is blank", id)
+		}
+	}
+}
+
+func splitPipeTableCells(line string) []string {
+	s := strings.TrimSpace(line)
+	s = strings.TrimPrefix(s, "|")
+	s = strings.TrimSuffix(s, "|")
+	var cells []string
+	var cur strings.Builder
+	escaped := false
+	inCode := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '`' {
+			inCode = !inCode
+		}
+		if ch == '|' && !inCode {
+			cells = append(cells, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	cells = append(cells, strings.TrimSpace(cur.String()))
+	return cells
 }
 
 func (c *checker) checkGateDiscipline(rel, kind string) {

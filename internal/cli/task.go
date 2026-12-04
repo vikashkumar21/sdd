@@ -33,7 +33,7 @@ func runSpike(args []string, env IO) int {
 
 func runTask(args []string, env IO) int {
 	if len(args) == 0 {
-		fprintln(env.Err, "usage: sdd task <command> [flags]\n\ncommands:\n  new <T-xxx> <slug>     create a task folder (--type feature|bugfix|hotfix|spike)\n  start <T-xxx>          provision an isolated Git worktree for the task\n  clean <T-xxx>          safely remove a task's worktree with backup\n  list                   list active task worktrees\n  deconflict [tasks...]  analyze plan file collisions and schedule parallel batches\n  merge <T-xxx>          qualify pre-merge matrix and merge task into target branch\n  state <command>        manage deterministic task state and events (show|save|append-event|record-tokens|purge)\n  pr <T-xxx>             package task quartet into a standardized Pull Request bundle (--json, --dry-run)\n  audit <T-xxx>          mechanically execute verification commands outside agent narrative (--json, --verbose)")
+		fprintln(env.Err, "usage: sdd task <command> [flags]\n\ncommands:\n  new <T-xxx> <slug>     create a task folder (--type spike|feature|bugfix|hotfix|discovery)\n  start <T-xxx>          provision an isolated Git worktree for the task\n  clean <T-xxx>          safely remove a task's worktree with backup\n  list                   list active task worktrees\n  deconflict [tasks...]  analyze plan file collisions and schedule parallel batches\n  merge <T-xxx>          qualify pre-merge matrix and merge task into target branch\n  state <command>        manage deterministic task state and events (show|save|append-event|record-tokens|purge)\n  pr <T-xxx>             package task quartet into a standardized Pull Request bundle (--json, --dry-run)\n  audit <T-xxx>          mechanically execute verification commands outside agent narrative (--json, --verbose)")
 		return 2
 	}
 	switch args[0] {
@@ -205,7 +205,7 @@ func runTaskList(args []string, env IO) int {
 
 func runTaskNewWithFlag(args []string, env IO) int {
 	fs := newFlagSet("task new", env)
-	typeFlag := fs.String("type", "feature", "task typology: feature, bugfix, hotfix, or spike")
+	typeFlag := fs.String("type", "spike", "task typology: spike (default), discovery, feature, bugfix, or hotfix")
 	dir := fs.String("dir", ".", "project root")
 	title := fs.String("title", "", "task title (default: the title in ROADMAP.md)")
 	fromJira := fs.String("from-jira", "", "path or raw text of a Jira issue to import and stage into context")
@@ -217,7 +217,7 @@ func runTaskNewWithFlag(args []string, env IO) int {
 		return parseExit(err)
 	}
 	if len(pos) != 2 {
-		fprintln(env.Err, "usage: sdd task new [--type feature|bugfix|hotfix|spike] <T-xxx> <slug> [--title \"...\"] [--from-jira <file|string>] [--from-doc <file>] [--from-ci <file|staged-id>] [--dir <project>]")
+		fprintln(env.Err, "usage: sdd task new [--type spike|feature|bugfix|hotfix|discovery] <T-xxx> <slug> [--title \"...\"] [--from-jira <file|string>] [--from-doc <file>] [--from-ci <file|staged-id>] [--dir <project>]")
 		return 2
 	}
 

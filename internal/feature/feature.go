@@ -55,10 +55,10 @@ func ParseTypology(s string) (Typology, error) {
 		return TypologyBugfix, nil
 	case "hotfix", "hotfixes":
 		return TypologyHotfix, nil
-	case "spike", "spikes":
+	case "spike", "spikes", "discovery":
 		return TypologySpike, nil
 	default:
-		return "", fmt.Errorf("unknown task typology %q (expected feature, bugfix, hotfix, or spike)", s)
+		return "", fmt.Errorf("unknown task typology %q (expected feature, bugfix, hotfix, spike, or discovery)", s)
 	}
 }
 

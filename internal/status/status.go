@@ -39,6 +39,13 @@ type GateInfo struct {
 	Action string `json:"action"` // e.g. "Reply 'APPROVED T-027'"
 }
 
+// EvidenceCoverage summarises verified rows over total rows for a task.
+type EvidenceCoverage struct {
+	Covered int `json:"covered"`
+	Total   int `json:"total"`
+	Percent int `json:"percent"`
+}
+
 // TaskInfo represents a task with its SDD phase and gate details.
 type TaskInfo struct {
 	ID             string                `json:"id"`
@@ -53,6 +60,7 @@ type TaskInfo struct {
 	Gate           *GateInfo             `json:"gate,omitempty"`
 	ReviewBlockers int                   `json:"review_blockers,omitempty"`
 	MergeReady     bool                  `json:"merge_ready,omitempty"`
+	Evidence       *EvidenceCoverage     `json:"evidence,omitempty"`
 	Tokens         *state.TokenTelemetry `json:"tokens,omitempty"`
 }
 
@@ -364,12 +372,16 @@ func buildTaskInfo(root string, t roadmap.Task, normStatus, kind string, feature
 		}
 	case "awaiting review":
 		phase = "Phase D (Close)"
+		action := fmt.Sprintf("Review diff & %s/validation.md; run git commit; reply 'COMMITTED %s'", folder, t.ID)
+		if typology == "spike" {
+			action = fmt.Sprintf("Review %s/findings.md; reply 'ACCEPTED %s'", folder, t.ID)
+		}
 		gate = &GateInfo{
 			TaskID: t.ID,
 			Gate:   "GATE 2",
 			Name:   "Review and commit",
 			Status: "Awaiting review",
-			Action: fmt.Sprintf("Review diff & %s/validation.md; run git commit; reply 'COMMITTED %s'", folder, t.ID),
+			Action: action,
 		}
 	case "blocked":
 		phase = "Blocked"
@@ -411,8 +423,133 @@ func buildTaskInfo(root string, t roadmap.Task, normStatus, kind string, feature
 		Gate:           gate,
 		ReviewBlockers: blockers,
 		MergeReady:     mergeReady,
+		Evidence:       computeEvidenceCoverage(root, folder, typology),
 		Tokens:         tokenTele,
 	}
+}
+
+func computeEvidenceCoverage(root, folder, typology string) *EvidenceCoverage {
+	if folder == "" {
+		return nil
+	}
+	if typology == "spike" {
+		data, err := os.ReadFile(filepath.Join(root, folder, "findings.md"))
+		if err != nil {
+			return nil
+		}
+		return parseSpikeEvidence(string(data))
+	}
+	data, err := os.ReadFile(filepath.Join(root, folder, "validation.md"))
+	if err != nil {
+		return nil
+	}
+	return parseValidationEvidence(string(data))
+}
+
+func parseSpikeEvidence(content string) *EvidenceCoverage {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	inExp := false
+	total, covered := 0, 0
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "## ") {
+			h := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
+			inExp = h == "experiments" || strings.HasSuffix(h, ". experiments")
+			continue
+		}
+		if !inExp || !strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, "---") {
+			continue
+		}
+		cells := splitPipeTableCells(trimmed)
+		if len(cells) < 3 {
+			continue
+		}
+		idCell := strings.TrimSpace(cells[0])
+		cmdCell := strings.TrimSpace(cells[1])
+		resCell := strings.TrimSpace(cells[2])
+		if strings.EqualFold(idCell, "id") && strings.EqualFold(cmdCell, "command") {
+			continue
+		}
+		if strings.Contains(cmdCell, "<command>") {
+			continue
+		}
+		total++
+		if resCell != "" && !strings.Contains(resCell, "<observed output>") {
+			covered++
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	return &EvidenceCoverage{Covered: covered, Total: total, Percent: (covered * 100) / total}
+}
+
+func parseValidationEvidence(content string) *EvidenceCoverage {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	inMatrix := false
+	total, covered := 0, 0
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "## ") {
+			h := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "## ")))
+			inMatrix = strings.Contains(h, "traceability matrix")
+			continue
+		}
+		if !inMatrix || !strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, "---") {
+			continue
+		}
+		cells := splitPipeTableCells(trimmed)
+		if len(cells) < 6 {
+			continue
+		}
+		reqCell := strings.TrimSpace(cells[0])
+		resCell := strings.ToUpper(strings.TrimSpace(cells[len(cells)-1]))
+		if strings.EqualFold(reqCell, "req") {
+			continue
+		}
+		total++
+		if resCell == "PASS" || resCell == "VERIFIED" {
+			covered++
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	return &EvidenceCoverage{Covered: covered, Total: total, Percent: (covered * 100) / total}
+}
+
+func splitPipeTableCells(line string) []string {
+	s := strings.TrimSpace(line)
+	s = strings.TrimPrefix(s, "|")
+	s = strings.TrimSuffix(s, "|")
+	var cells []string
+	var cur strings.Builder
+	escaped := false
+	inCode := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '`' {
+			inCode = !inCode
+		}
+		if ch == '|' && !inCode {
+			cells = append(cells, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	cells = append(cells, strings.TrimSpace(cur.String()))
+	return cells
 }
 
 func parseMilestoneTitles(content string) map[string]string {
@@ -681,6 +818,9 @@ func RenderText(ps *ProjectStatus) string {
 				} else {
 					fmt.Fprintf(&b, "      Merge:     BLOCKED (%d review blocker(s))\n", at.ReviewBlockers)
 				}
+			}
+			if at.Evidence != nil && at.Evidence.Total > 0 {
+				fmt.Fprintf(&b, "      Evidence:  %d/%d (%d%%)\n", at.Evidence.Covered, at.Evidence.Total, at.Evidence.Percent)
 			}
 			if at.Tokens != nil && at.Tokens.TotalTokens > 0 {
 				fmt.Fprintf(&b, "      Tokens:    %d total (in: %d, cache: %d, out: %d)\n",

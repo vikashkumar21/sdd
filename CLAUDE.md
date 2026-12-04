@@ -1,6 +1,6 @@
 # CLAUDE.md — sdd agent contract (Claude)
 
-<!-- sdd:begin contract templates=2.14.0 -->
+<!-- sdd:begin contract templates=2.15.0 -->
 > **ANTHEM: ALWAYS BE DETERMINISTIC. When a decision is needed, STOP and ask the human. Never guess. Never silently choose.**
 
 This is the operating contract for AI agents working on `sdd`. The rules are identical in every agent file (CLAUDE.md, GEMINI.md, AGENTS.md); only the title line differs. If you change a rule in one file, mirror it in the others in the same change set (§9). `sdd check` verifies that they match.
@@ -30,7 +30,7 @@ Start every session by stating: the active task (or "none"), the files you read,
 | C.2 Independent Audit (Review Triad) | Coordinator spawns 3 parallel subagent reviewers across specialized lenses: Spec Auditor (`spec-auditor`), AppSec Specialist (`appsec-specialist`), Pattern Auditor (`pattern-auditor`) via `sdd prompt review T-xxx --lens <lens>`. Primary worker agent remediates findings in unified fix batch (max 3 loops). Reviewers are strictly read-only auditors; author agent is strictly forbidden from self-approving `review.md`. | Approved `review.md` (0 Blockers, all findings resolved per F-001) | none |
 | D. Close | Coordinator qualifies pre-merge (`sdd task merge T-xxx --dry-run`), merges task branch into main, records session token telemetry (`sdd record-tokens T-xxx` / `sdd task state record-tokens`), updates living docs (§6), sets ROADMAP status to `Awaiting review`, and prepares diff summary with token metrics and suggested commit message. | Doc updates and summary | **GATE 2** |
 
-`T-000` (the bootstrap scaffolding) is the only task exempt from the `tasks/` document quartet. Every other task follows the table above.
+`T-000` (the bootstrap scaffolding) is the only task exempt from the `tasks/` document quartet. Every other task follows the table above, except `spike` tasks (`tasks/spikes/T-xxx-*`), which record experiments in `findings.md` and close on human acceptance (`ACCEPTED T-xxx`) without Phase B/C implementation or Review Triad.
 
 ### GATE 1 — approve requirements and plan (before any code)
 

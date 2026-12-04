@@ -11,6 +11,7 @@ import (
 	"github.com/vikashkumar21/sdd/internal/audit"
 	"github.com/vikashkumar21/sdd/internal/context"
 	"github.com/vikashkumar21/sdd/internal/detect"
+	"github.com/vikashkumar21/sdd/internal/feature"
 	"github.com/vikashkumar21/sdd/internal/roadmap"
 	"github.com/vikashkumar21/sdd/internal/role"
 )
@@ -93,6 +94,7 @@ func runPromptDiscovery(args []string, env IO) int {
 	dir := fs.String("dir", ".", "project root")
 	taskFlag := fs.String("task", "", "focus task, for example T-001 (default: discovery or first open task)")
 	ensembleFlag := fs.Bool("ensemble", false, "output multi-agent adversarial discovery ensemble brief")
+	scaffoldFlag := fs.Bool("scaffold", false, "scaffold tasks/spikes/T-xxx-* if the task folder does not exist yet")
 	jsonFlag := fs.Bool("json", false, "output machine-readable discovery context bundle as JSON")
 
 	pos, err := parseInterspersed(fs, args)
@@ -101,7 +103,7 @@ func runPromptDiscovery(args []string, env IO) int {
 	}
 
 	if len(pos) > 1 {
-		fprintln(env.Err, "usage: sdd prompt discovery [T-xxx] [--task T-xxx] [--ensemble] [--dir <project>] [--json]")
+		fprintln(env.Err, "usage: sdd prompt discovery [T-xxx] [--task T-xxx] [--ensemble] [--scaffold] [--dir <project>] [--json]")
 		return 2
 	}
 
@@ -135,29 +137,49 @@ func runPromptDiscovery(args []string, env IO) int {
 	if rawTaskID != "" {
 		taskDirRel, typology, err = findTaskDirectory(root, rawTaskID)
 		if err != nil {
-			fprintf(env.Err, "sdd prompt discovery: %v\n", err)
-			return 1
+			title, inRoadmap := findRoadmapTaskTitle(root, rawTaskID)
+			if *scaffoldFlag || inRoadmap {
+				res, scErr := feature.NewWithOptions(root, rawTaskID, deriveDiscoverySlug(title), feature.Options{
+					Type:  feature.TypologySpike,
+					Title: title,
+				})
+				if scErr != nil {
+					fprintf(env.Err, "sdd prompt discovery: scaffold spike %s: %v\n", rawTaskID, scErr)
+					return 1
+				}
+				taskDirRel = res.Dir
+				typology = "spikes"
+			} else {
+				fprintf(env.Err, "sdd prompt discovery: %v\n", err)
+				return 1
+			}
 		}
-		taskDirAbs := filepath.Join(root, filepath.FromSlash(taskDirRel))
-		reqs = readTaskDoc(taskDirAbs, "requirements.md")
-		plan = readTaskPlan(taskDirAbs)
+		reqs, plan = loadDiscoveryTaskDocs(root, taskDirRel, typology)
 	} else {
-		// If task ID is omitted, check if ROADMAP.md has an open discovery task or first open task
+		// If task ID is omitted, check if ROADMAP.md has an open discovery task
 		roadmapPath := filepath.Join(root, "ROADMAP.md")
 		if data, err := os.ReadFile(roadmapPath); err == nil {
 			tasks := roadmap.Parse(string(data))
 			for _, t := range tasks {
 				lowerTitle := strings.ToLower(t.Title)
 				if (strings.Contains(lowerTitle, "discovery") || strings.Contains(lowerTitle, "explore") || strings.Contains(lowerTitle, "brownfield")) && roadmap.Kind(t.Status) != "done" {
-					if rel, topo, err := findTaskDirectory(root, t.ID); err == nil {
-						rawTaskID = t.ID
-						taskDirRel = rel
-						typology = topo
-						taskDirAbs := filepath.Join(root, filepath.FromSlash(taskDirRel))
-						reqs = readTaskDoc(taskDirAbs, "requirements.md")
-						plan = readTaskPlan(taskDirAbs)
-						break
+					rel, topo, findErr := findTaskDirectory(root, t.ID)
+					if findErr != nil {
+						res, scErr := feature.NewWithOptions(root, t.ID, deriveDiscoverySlug(t.Title), feature.Options{
+							Type:  feature.TypologySpike,
+							Title: t.Title,
+						})
+						if scErr != nil {
+							continue
+						}
+						rel = res.Dir
+						topo = "spikes"
 					}
+					rawTaskID = t.ID
+					taskDirRel = rel
+					typology = topo
+					reqs, plan = loadDiscoveryTaskDocs(root, taskDirRel, typology)
+					break
 				}
 			}
 		}
@@ -376,7 +398,9 @@ func buildDiscoveryPrompt(
 	prefix.WriteString("   - Scaffold visual architecture & domain flows via `sdd doc init` and `sdd doc flow <name>`\n")
 	prefix.WriteString("   - Document system topology using Mermaid `flowchart TD` in `docs/architecture/overview.md`\n")
 	prefix.WriteString("   - Document entity relationships using Mermaid `erDiagram` in `docs/architecture/data_model.md`\n")
-	prefix.WriteString("   - Document critical domain flows and state transitions in `docs/business_flows/`\n\n")
+	prefix.WriteString("   - Document critical domain flows and state transitions in `docs/business_flows/`\n")
+	prefix.WriteString("5. **Spike Findings & Closure (`tasks/spikes/T-xxx-*`):**\n")
+	prefix.WriteString("   - Record every experiment in `findings.md` under `## Experiments` (`ID`, `Command`, `Result`, `Grade`) and conclude with `Status: Concluded` for human acceptance (`ACCEPTED T-xxx`) without Phase B/C implementation.\n\n")
 
 	var suffix strings.Builder
 	appendDiscoveryContextAndTask(&suffix, root, detectedLangs, manifests, buildCmd, testCmd, lintCmd, stagedContext, taskID, taskDir, typology, reqs, plan)
@@ -525,4 +549,49 @@ func appendDiscoveryContextAndTask(
 			sb.WriteString("\n")
 		}
 	}
+}
+
+func loadDiscoveryTaskDocs(root, taskDirRel, typology string) (string, string) {
+	taskDirAbs := filepath.Join(root, filepath.FromSlash(taskDirRel))
+	reqs := readTaskDoc(taskDirAbs, "requirements.md")
+	if reqs == "" && typology == "spikes" {
+		reqs = readTaskDoc(taskDirAbs, "hypotheses.md")
+	}
+	return reqs, readTaskPlan(taskDirAbs)
+}
+
+func findRoadmapTaskTitle(root, taskID string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(root, "ROADMAP.md"))
+	if err != nil {
+		return "", false
+	}
+	for _, t := range roadmap.Parse(string(data)) {
+		if strings.EqualFold(t.ID, taskID) {
+			return t.Title, true
+		}
+	}
+	return "", false
+}
+
+func deriveDiscoverySlug(title string) string {
+	var parts []string
+	var cur strings.Builder
+	for _, r := range strings.ToLower(title) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			cur.WriteRune(r)
+		} else if cur.Len() > 0 {
+			parts = append(parts, cur.String())
+			cur.Reset()
+		}
+	}
+	if cur.Len() > 0 {
+		parts = append(parts, cur.String())
+	}
+	if len(parts) == 0 {
+		return "discovery"
+	}
+	if len(parts) > 4 {
+		parts = parts[:4]
+	}
+	return strings.Join(parts, "-")
 }

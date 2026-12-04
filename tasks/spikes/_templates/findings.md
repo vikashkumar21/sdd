@@ -15,6 +15,12 @@ Roadmap ref: `ROADMAP.md` T-xxx
 |---|---|---|---|
 | H1 | <expected> | <discovered> | VALIDATED / REFUTED |
 
+## Experiments
+
+| ID | Command | Result | Grade |
+|---|---|---|---|
+| E1 | `<command>` | <observed output> | O |
+
 ## 2. Decision Proposals (D-xxx)
 <Propose concrete decisions for TECH_STACK.md based on spike evidence>
 
@@ -37,3 +43,6 @@ Roadmap ref: `ROADMAP.md` T-xxx
 | <Worker / Reviewer> | <model> | <input> | <cache> | <output> | <total> |
 | **Total for T-xxx** | | **<input>** | **<cache>** | **<output>** | **<total>** |
 | **Cumulative Project Total** | | **<input>** | **<cache>** | **<output>** | **<total>** |
+
+## 7. Spike Acceptance
+Accepted by: ______   Date: ______   Phrase received: `ACCEPTED T-xxx`

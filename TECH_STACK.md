@@ -2,7 +2,7 @@
 
 > **ALWAYS BE DETERMINISTIC. Human approval resolves every decision.**
 
-Status: living document · Last updated: 2026-12-03
+Status: living document · Last updated: 2026-12-04
 
 **How to read this file.** Every decision has an ID (`D-xxx`) in the Decision register (§6) with a status:
 
@@ -225,6 +225,7 @@ internal/version/     build version (set with -ldflags)
 | 2026-11-27 | Release v1.11.1 cross-platform static binaries (darwin, linux, windows), template version 2.12.0, and SHA256SUMS verified | Build, tests, and make dist | M17 |
 | 2026-12-03 | Stack-aware agent contract profiles (`go`, `gradle`, `maven`, `npm`, `other`), `detect.Result.SuggestedStack`, `sdd init --stack`, `contract-stack-mismatch` check, and template version `2.13.0` verified | Run in `internal/templates`, `internal/detect`, `internal/scaffold`, `internal/upgrade`, `internal/cli`, and `internal/check` tests (T-066) | M17 |
 | 2026-12-03 | Machine-readable `sdd-audit` fenced blocks, confined `.sdd/audit.json` whitelist + stack defaults, 4-state `CommandAudit` (`passed`, `failed`, `not-executable`, `skipped`), and template version `2.14.0` verified | Run in `internal/audit`, `internal/cli`, and `internal/templates` tests (T-067) | M17 |
+| 2026-12-04 | Spike-first `sdd task new` / `sdd prompt discovery` (`--type discovery` alias), `## Experiments` table validation, lighter `ACCEPTED T-xxx` spike closure, `sdd status` evidence coverage, and template version `2.15.0` verified | Run in `internal/feature`, `internal/cli`, `internal/check`, `internal/status`, and `internal/templates` tests (T-068) | M17 |
 
 ## 8. Dependency register
 
