@@ -227,6 +227,7 @@ internal/version/     build version (set with -ldflags)
 | 2026-12-03 | Machine-readable `sdd-audit` fenced blocks, confined `.sdd/audit.json` whitelist + stack defaults, 4-state `CommandAudit` (`passed`, `failed`, `not-executable`, `skipped`), and template version `2.14.0` verified | Run in `internal/audit`, `internal/cli`, and `internal/templates` tests (T-067) | M18 |
 | 2026-12-04 | Spike-first `sdd task new` / `sdd prompt discovery` (`--type discovery` alias), `## Experiments` table validation, lighter `ACCEPTED T-xxx` spike closure, `sdd status` evidence coverage, and template version `2.15.0` verified | Run in `internal/feature`, `internal/cli`, `internal/check`, `internal/status`, and `internal/templates` tests (T-068) | M18 |
 | 2026-12-06 | Allowed values in `sdd check` enum errors (`roadmap.AllowedStatuses`) and idempotent `sdd check --fix` missing `ROADMAP.md` row stub repair (`planRoadmapRowRepairs`) verified | Run in `internal/roadmap`, `internal/check`, and `internal/repair` tests (T-069) | M18 |
+| 2026-12-06 | Release v1.12.0 cross-platform static binaries (darwin, linux, windows), template version 2.15.0, and SHA256SUMS verified | Build, tests, and make dist | M18 |
 
 ## 8. Dependency register
 
