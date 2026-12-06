@@ -30,6 +30,19 @@ var validStatuses = []string{
 	"implementing", "awaiting review", "done", "blocked",
 }
 
+// AllowedStatuses returns the canonical list of valid task statuses in order.
+func AllowedStatuses() []string {
+	return []string{
+		"Not started",
+		"Specifying",
+		"Awaiting plan approval",
+		"Implementing",
+		"Awaiting review",
+		"Done",
+		"Blocked (<reason>)",
+	}
+}
+
 // Parse returns every task row found in the text, in file order.
 func Parse(text string) []Task {
 	var tasks []Task

@@ -86,3 +86,24 @@ func TestParseDependsOn(t *testing.T) {
 		t.Errorf("T-003 deps = %v, want [T-001, T-002]", tasks[2].DependsOn)
 	}
 }
+
+func TestAllowedStatuses(t *testing.T) {
+	got := AllowedStatuses()
+	want := []string{
+		"Not started",
+		"Specifying",
+		"Awaiting plan approval",
+		"Implementing",
+		"Awaiting review",
+		"Done",
+		"Blocked (<reason>)",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("AllowedStatuses() len = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("AllowedStatuses()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}

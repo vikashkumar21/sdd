@@ -207,13 +207,13 @@ Status: living document · Last updated: 2026-10-26
 |---|---|---|---|---|---|---|
 | T-066 | Stack-aware agent contract (no Go-only rules in non-Go repos) | M | T-065 | Stack packs (`go`, `gradle`, `maven`, `npm`, `other`) supply test, lint, determinism, and confinement rules to `contract.md.tmpl`; `sdd check` flags foreign-stack tools; Go contracts stay byte-identical | none | Done |
 | T-067 | Machine-readable, configurable task audit (`sdd-audit` fenced blocks & `.sdd/audit.json`) | M | T-065 | `sdd task audit` executes explicit fenced `sdd-audit` command blocks (never prose table cells) against `.sdd/audit.json` whitelist, distinguishing passed/failed/not-executable/skipped | none | Done |
-| T-068 | Spike-first discovery and spike closure | M | T-065 | `sdd prompt discovery` and discovery tasks default to `spike`; validated experiments table; lighter spike acceptance gate (`ACCEPTED T-xxx`); `sdd status` reports evidence coverage | none | Awaiting review |
+| T-068 | Spike-first discovery and spike closure | M | T-065 | `sdd prompt discovery` and discovery tasks default to `spike`; validated experiments table; lighter spike acceptance gate (`ACCEPTED T-xxx`); `sdd status` reports evidence coverage | none | Done |
 
 ### M18 — Ergonomics, Facts SSOT & Solo Mode (P1)
 
 | ID | Title | Size | Depends on | Outcome | Decisions | Status |
 |---|---|---|---|---|---|---|
-| T-069 | `sdd check`: allowed values in enum errors and mechanical `--fix` | S | T-065 | Every unrecognised enum error lists allowed values; idempotent `sdd check --fix` copies contracts and adds missing row stubs without editing prose | none | Not started |
+| T-069 | `sdd check`: allowed values in enum errors and mechanical `--fix` | S | T-065 | Every unrecognised enum error lists allowed values; idempotent `sdd check --fix` copies contracts and adds missing row stubs without editing prose | none | Awaiting review |
 | T-070 | `sdd upgrade` section-level merge and no-op when templates unchanged | M | T-065 | Same template version outputs "nothing to do" with zero stray `.sdd-new` files; changed templates preview section-level 3-way merge without overwriting edited sections | none | Not started |
 | T-071 | Single source of truth for verified facts (`sdd fact add`, `{fact:F-xxx}`) | L | T-069 | `.sdd/facts/` stores verified facts; docs reference `{fact:F-xxx}`; `sdd check` validates fact refs, warns on unbacked numeric claims, and flags duplicates; migration importer | none | Not started |
 | T-072 | Solo/exploratory process mode and Claude Code transcript auto-record | M | T-068 | `process: solo\|team` in `.sdd/config`; solo mode simplifies contract/check to single independent review and optional telemetry; `record-tokens` auto-reads Claude Code transcripts | none | Not started |
