@@ -2393,3 +2393,43 @@ func TestCheckStackMismatch(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckEnumErrorMessages(t *testing.T) {
+	root := generate(t)
+	setRoadmapTaskRow(t, root, "T-001", "Enum test", "InProgress")
+
+	tsBytes, err := os.ReadFile(filepath.Join(root, "TECH_STACK.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, "TECH_STACK.md", string(tsBytes)+"\n| svc | https://example.com | Sideways | v1 | Vikash | D-001 | UnknownStatus |\n")
+	put(t, root, "MISSION.md", "---\nstatus: bogus_status\n---\n# Mission\n")
+	put(t, root, "tasks/features/T-001-enum-test/requirements.md", "# Reqs\n")
+	put(t, root, "tasks/features/T-001-enum-test/plan.md", "# Plan\n")
+	put(t, root, "tasks/features/T-001-enum-test/validation.md", "# Validation\n")
+	put(t, root, "tasks/features/T-001-enum-test/review.md", "# Review\nStatus: BogusReview\n")
+
+	res, err := Run(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checks := map[string]string{
+		"roadmap-drift":           "allowed: Not started, Specifying, Awaiting plan approval, Implementing, Awaiting review, Done, Blocked (<reason>)",
+		"techstack-dep-direction": "expected Inbound, Outbound, Bidirectional, Producer, Consumer, or None",
+		"techstack-dep-status":    "expected Approved, Proposed, Deprecated, Active, Draft, or Retired",
+		"lifecycle-status":        "expected active, draft, completed, superseded, or deprecated",
+		"review":                  "expected Pending, Changes requested, or Approved",
+	}
+	matched := map[string]bool{}
+	for _, f := range res.Findings {
+		if wantSub, ok := checks[f.Rule]; ok && strings.Contains(f.Message, wantSub) {
+			matched[f.Rule] = true
+		}
+	}
+	for rule, wantSub := range checks {
+		if !matched[rule] {
+			t.Errorf("rule %q did not emit message containing %q; findings: %+v", rule, wantSub, res.Findings)
+		}
+	}
+}

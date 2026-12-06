@@ -112,6 +112,15 @@ func TestRepairContractParity(t *testing.T) {
 	if geminiBackup != geminiContent {
 		t.Errorf("backup content mismatch:\ngot: %s\nwant: %s", geminiBackup, geminiContent)
 	}
+
+	// Idempotency: second PlanRepairs pass produces zero patches
+	plan2, err := PlanRepairs(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan2.Patches) != 0 {
+		t.Fatalf("expected 0 patches after contract parity repair, got %+v", plan2.Patches)
+	}
 }
 
 func TestRepairTableDelimiters(t *testing.T) {
@@ -221,4 +230,145 @@ func TestRepairSuppression(t *testing.T) {
 	if strings.Contains(suppAfter, "GEMINI.md") {
 		t.Errorf("expected suppression to be cleared from suppressions.json, got:\n%s", suppAfter)
 	}
+}
+
+func TestRepairMissingRoadmapRow(t *testing.T) {
+	t.Run("inserts stub preserving prose and is idempotent", func(t *testing.T) {
+		root := t.TempDir()
+		roadmapContent := `# ROADMAP — demo
+
+Intro prose must remain untouched.
+
+### M1 — Core
+
+| ID | Title | Size | Depends on | Outcome | Decisions | Status |
+|---|---|---|---|---|---|---|
+| T-001 | First task | S | none | Done | none | Done |
+
+Trailing prose must remain untouched.
+`
+		writeTestFile(t, root, "ROADMAP.md", roadmapContent)
+		writeTestFile(t, root, "tasks/features/T-002-add-auth/requirements.md", "# Reqs\n")
+		writeTestFile(t, root, "tasks/features/_templates/requirements.md", "# Template\n")
+		writeTestFile(t, root, "tasks/features/not-a-task/notes.md", "# Ignore\n")
+
+		plan, err := PlanRepairs(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Patches) != 1 || plan.Patches[0].Path != "ROADMAP.md" {
+			t.Fatalf("expected 1 ROADMAP.md patch, got %+v", plan.Patches)
+		}
+		if _, err := Apply(root, plan, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+
+		updated := readTestFile(t, root, "ROADMAP.md")
+		if !strings.Contains(updated, "| T-002 | Add auth | S | none | TODO(human) | none | Not started |") {
+			t.Errorf("missing expected stub row in:\n%s", updated)
+		}
+		if !strings.Contains(updated, "Intro prose must remain untouched.") || !strings.Contains(updated, "Trailing prose must remain untouched.") {
+			t.Errorf("prose was modified:\n%s", updated)
+		}
+
+		// Idempotency check
+		plan2, err := PlanRepairs(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan2.Patches) != 0 {
+			t.Fatalf("expected 0 patches on second run, got %+v", plan2.Patches)
+		}
+	})
+
+	t.Run("composes with table delimiter repair and respects filter", func(t *testing.T) {
+		root := t.TempDir()
+		brokenTable := `# ROADMAP
+
+| ID | Title | Size | Status |
+|---|---|---|---|---|
+| T-001 | First | S | Done |
+`
+		writeTestFile(t, root, "ROADMAP.md", brokenTable)
+		writeTestFile(t, root, "tasks/spikes/T-002-probe/hypotheses.md", "# Hyp\n")
+
+		// Excluded by filter
+		filtered, err := PlanRepairs(root, []string{"README.md"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(filtered.Patches) != 0 {
+			t.Fatalf("expected 0 patches when ROADMAP.md filtered out, got %+v", filtered.Patches)
+		}
+
+		// Included: single composed patch fixing both delimiter and missing row
+		plan, err := PlanRepairs(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Patches) != 1 || plan.Patches[0].Path != "ROADMAP.md" {
+			t.Fatalf("expected 1 composed ROADMAP.md patch, got %+v", plan.Patches)
+		}
+		if _, err := Apply(root, plan, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		got := readTestFile(t, root, "ROADMAP.md")
+		if !strings.Contains(got, "| T-002 | Probe | S | Not started |") {
+			t.Errorf("expected 4-column stub row, got:\n%s", got)
+		}
+
+		plan2, err := PlanRepairs(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan2.Patches) != 0 {
+			t.Fatalf("expected 0 patches after composed repair, got %+v", plan2.Patches)
+		}
+	})
+
+	t.Run("legacy folders, empty task table, sorting and dedup", func(t *testing.T) {
+		root := t.TempDir()
+		emptyTable := `# ROADMAP
+
+| ID | Title | Size | Depends on | Outcome | Decisions | Status |
+|---|---|---|---|---|---|---|
+`
+		writeTestFile(t, root, "ROADMAP.md", emptyTable)
+		writeTestFile(t, root, "tasks/features/T-003-zebra/requirements.md", "# Reqs\n")
+		writeTestFile(t, root, "features/T-002-alpha/requirements.md", "# Legacy Reqs\n")
+		writeTestFile(t, root, "spikes/T-002-dup/hypotheses.md", "# Dup ID\n")
+
+		plan, err := PlanRepairs(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Patches) != 1 {
+			t.Fatalf("expected 1 patch, got %+v", plan.Patches)
+		}
+		if _, err := Apply(root, plan, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		got := readTestFile(t, root, "ROADMAP.md")
+		idx2 := strings.Index(got, "| T-002 | Alpha |")
+		idx3 := strings.Index(got, "| T-003 | Zebra |")
+		if idx2 < 0 || idx3 < 0 || idx2 >= idx3 {
+			t.Errorf("expected sorted deduplicated T-002 before T-003, got:\n%s", got)
+		}
+		if strings.Count(got, "| T-002 |") != 1 {
+			t.Errorf("expected T-002 deduplicated to 1 row, got:\n%s", got)
+		}
+	})
+
+	t.Run("no task table skips safely", func(t *testing.T) {
+		root := t.TempDir()
+		writeTestFile(t, root, "ROADMAP.md", "# ROADMAP\n\nJust prose.\n")
+		writeTestFile(t, root, "tasks/features/T-002-add-auth/requirements.md", "# Reqs\n")
+		plan, err := PlanRepairs(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Patches) != 0 {
+			t.Fatalf("expected 0 patches when no task table exists, got %+v", plan.Patches)
+		}
+	})
 }

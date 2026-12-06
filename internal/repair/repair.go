@@ -8,12 +8,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/vikashkumar21/sdd/internal/block"
 	"github.com/vikashkumar21/sdd/internal/fsutil"
 	"github.com/vikashkumar21/sdd/internal/markdown"
+	"github.com/vikashkumar21/sdd/internal/roadmap"
 	"github.com/vikashkumar21/sdd/internal/suppress"
 )
 
@@ -77,7 +80,12 @@ func PlanRepairs(root string, filterFiles []string) (Plan, error) {
 	}
 	plan.Patches = append(plan.Patches, tablePatches...)
 
-	// 3. Check for active suppressions
+	// 3. Missing ROADMAP.md task row stubs (composes on top of any table-format patch)
+	if err := planRoadmapRowRepairs(root, shouldInclude, &plan); err != nil {
+		return plan, err
+	}
+
+	// 4. Check for active suppressions
 	suppManifest, hasSupp, _ := suppress.Load(root)
 	if hasSupp && len(suppManifest.Suppressions) > 0 {
 		for i := range plan.Patches {
@@ -229,6 +237,173 @@ func planTableRepairs(root string, shouldInclude func(string) bool) ([]Patch, er
 		}
 	}
 	return patches, nil
+}
+
+var (
+	featureDirRe = regexp.MustCompile(`^(T-\d{3}(?:\.\d+)?)-([a-z0-9-]+)$`)
+	taskRowRe    = regexp.MustCompile(`^\|\s*T-\d{3}(?:\.\d+)?\s*\|`)
+)
+
+type missingRoadmapTask struct {
+	id   string
+	slug string
+}
+
+func planRoadmapRowRepairs(root string, shouldInclude func(string) bool, plan *Plan) error {
+	if !shouldInclude("ROADMAP.md") {
+		return nil
+	}
+
+	existingIdx := -1
+	var original, text string
+	for i := range plan.Patches {
+		if plan.Patches[i].Path == "ROADMAP.md" {
+			existingIdx = i
+			original = plan.Patches[i].Original
+			text = plan.Patches[i].Modified
+			break
+		}
+	}
+	if existingIdx < 0 {
+		raw, err := os.ReadFile(filepath.Join(root, "ROADMAP.md"))
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return fmt.Errorf("read ROADMAP.md: %w", err)
+		}
+		original = string(raw)
+		text = original
+	}
+
+	existing := map[string]bool{}
+	for _, t := range roadmap.Parse(text) {
+		existing[strings.ToUpper(t.ID)] = true
+	}
+
+	dirs := []string{
+		"tasks/features", "tasks/bugfixes", "tasks/hotfixes", "tasks/spikes",
+		"features", "bugfixes", "hotfixes", "spikes",
+	}
+	seenMissing := map[string]bool{}
+	var missing []missingRoadmapTask
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() == "_templates" {
+				continue
+			}
+			m := featureDirRe.FindStringSubmatch(e.Name())
+			if m == nil {
+				continue
+			}
+			id := strings.ToUpper(m[1])
+			if existing[id] || seenMissing[id] {
+				continue
+			}
+			seenMissing[id] = true
+			missing = append(missing, missingRoadmapTask{id: id, slug: m[2]})
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	sort.Slice(missing, func(i, j int) bool {
+		return missing[i].id < missing[j].id
+	})
+
+	hasCRLF := strings.Contains(text, "\r\n")
+	norm := strings.ReplaceAll(text, "\r\n", "\n")
+	lines := strings.Split(norm, "\n")
+
+	insertIdx := -1
+	colCount := 7
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(strings.ToLower(trimmed), "| id |") && i+1 < len(lines) && strings.Contains(lines[i+1], "---") {
+			colCount = len(strings.Split(strings.Trim(trimmed, "|"), "|"))
+			insertIdx = i + 1
+			for j := i + 2; j < len(lines); j++ {
+				rowTrimmed := strings.TrimSpace(lines[j])
+				if !strings.HasPrefix(rowTrimmed, "|") {
+					break
+				}
+				if taskRowRe.MatchString(rowTrimmed) {
+					insertIdx = j
+				}
+			}
+		}
+	}
+	if insertIdx < 0 {
+		return nil
+	}
+
+	stubs := make([]string, 0, len(missing))
+	for _, mt := range missing {
+		stubs = append(stubs, formatRoadmapStubRow(mt.id, mt.slug, colCount))
+	}
+
+	updated := make([]string, 0, len(lines)+len(stubs))
+	updated = append(updated, lines[:insertIdx+1]...)
+	updated = append(updated, stubs...)
+	updated = append(updated, lines[insertIdx+1:]...)
+
+	modified := strings.Join(updated, "\n")
+	if hasCRLF {
+		modified = strings.ReplaceAll(modified, "\n", "\r\n")
+	}
+	if modified == text {
+		return nil
+	}
+
+	if existingIdx >= 0 {
+		plan.Patches[existingIdx].Modified = modified
+		plan.Patches[existingIdx].Diff = Diff(original, modified, "ROADMAP.md")
+		plan.Patches[existingIdx].Description += fmt.Sprintf("; insert %d missing task row stub(s)", len(missing))
+		return nil
+	}
+
+	plan.Patches = append(plan.Patches, Patch{
+		Path:        "ROADMAP.md",
+		Rule:        "feature-folder",
+		Description: fmt.Sprintf("Insert %d missing ROADMAP.md task row stub(s)", len(missing)),
+		Original:    original,
+		Modified:    modified,
+		Diff:        Diff(original, modified, "ROADMAP.md"),
+	})
+	return nil
+}
+
+func formatRoadmapStubRow(id, slug string, cols int) string {
+	words := strings.ReplaceAll(slug, "-", " ")
+	if words != "" {
+		words = strings.ToUpper(words[:1]) + words[1:]
+	}
+	switch {
+	case cols >= 7:
+		cells := []string{id, words, "S", "none", "TODO(human)", "none", "Not started"}
+		for len(cells) < cols {
+			cells = append(cells, "")
+		}
+		return "| " + strings.Join(cells, " | ") + " |"
+	case cols == 4:
+		return fmt.Sprintf("| %s | %s | S | Not started |", id, words)
+	default:
+		if cols < 3 {
+			cols = 3
+		}
+		cells := make([]string, cols)
+		cells[0] = id
+		cells[1] = words
+		for i := 2; i < cols-1; i++ {
+			cells[i] = "none"
+		}
+		cells[cols-1] = "Not started"
+		return "| " + strings.Join(cells, " | ") + " |"
+	}
 }
 
 // Apply executes the approved patches in plan, backing up originals first.

@@ -677,7 +677,8 @@ func (c *checker) checkRoadmap() []roadmap.Task {
 		}
 		seen[task.ID] = true
 		if !roadmap.ValidStatus(task.Status) {
-			c.add(Warn, "ROADMAP.md", task.Line, "roadmap-drift", "%s has an unrecognised status %q", task.ID, roadmap.Normalize(task.Status))
+			c.add(Warn, "ROADMAP.md", task.Line, "roadmap-drift", "%s has an unrecognised status %q (allowed: %s)",
+				task.ID, roadmap.Normalize(task.Status), strings.Join(roadmap.AllowedStatuses(), ", "))
 		}
 		kind := roadmap.Kind(task.Status)
 		if kind == "implementing" || kind == "awaiting review" || kind == "done" {
