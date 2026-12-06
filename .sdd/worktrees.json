@@ -1,4 +1,41 @@
 {
   "schema": 1,
-  "worktrees": []
+  "worktrees": [
+    {
+      "task_id": "T-066",
+      "typology": "feature",
+      "slug": "stack-aware-agent-contract",
+      "branch": "feature/T-066-stack-aware-agent-contract",
+      "path": ".sdd/worktrees/T-066-stack-aware-agent-contract",
+      "base_ref": "HEAD",
+      "created_at": "2026-12-03T08:33:18Z"
+    },
+    {
+      "task_id": "T-067",
+      "typology": "feature",
+      "slug": "machine-readable-task-audit",
+      "branch": "feature/T-067-machine-readable-task-audit",
+      "path": ".sdd/worktrees/T-067-machine-readable-task-audit",
+      "base_ref": "HEAD",
+      "created_at": "2026-12-03T10:38:51Z"
+    },
+    {
+      "task_id": "T-068",
+      "typology": "feature",
+      "slug": "spike-first-discovery-and-closure",
+      "branch": "feature/T-068-spike-first-discovery-and-closure",
+      "path": ".sdd/worktrees/T-068-spike-first-discovery-and-closure",
+      "base_ref": "HEAD",
+      "created_at": "2026-12-04T02:59:40Z"
+    },
+    {
+      "task_id": "T-069",
+      "typology": "feature",
+      "slug": "check-enum-values-and-fix",
+      "branch": "feature/T-069-check-enum-values-and-fix",
+      "path": ".sdd/worktrees/T-069-check-enum-values-and-fix",
+      "base_ref": "HEAD",
+      "created_at": "2026-12-06T04:10:50Z"
+    }
+  ]
 }

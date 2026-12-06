@@ -213,7 +213,7 @@ Status: living document · Last updated: 2026-10-26
 
 | ID | Title | Size | Depends on | Outcome | Decisions | Status |
 |---|---|---|---|---|---|---|
-| T-069 | `sdd check`: allowed values in enum errors and mechanical `--fix` | S | T-065 | Every unrecognised enum error lists allowed values; idempotent `sdd check --fix` copies contracts and adds missing row stubs without editing prose | none | Awaiting review |
+| T-069 | `sdd check`: allowed values in enum errors and mechanical `--fix` | S | T-065 | Every unrecognised enum error lists allowed values; idempotent `sdd check --fix` copies contracts and adds missing row stubs without editing prose | none | Done |
 | T-070 | `sdd upgrade` section-level merge and no-op when templates unchanged | M | T-065 | Same template version outputs "nothing to do" with zero stray `.sdd-new` files; changed templates preview section-level 3-way merge without overwriting edited sections | none | Not started |
 | T-071 | Single source of truth for verified facts (`sdd fact add`, `{fact:F-xxx}`) | L | T-069 | `.sdd/facts/` stores verified facts; docs reference `{fact:F-xxx}`; `sdd check` validates fact refs, warns on unbacked numeric claims, and flags duplicates; migration importer | none | Not started |
 | T-072 | Solo/exploratory process mode and Claude Code transcript auto-record | M | T-068 | `process: solo\|team` in `.sdd/config`; solo mode simplifies contract/check to single independent review and optional telemetry; `record-tokens` auto-reads Claude Code transcripts | none | Not started |
